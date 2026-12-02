@@ -19,6 +19,18 @@ The phone page is served over HTTPS (iOS only gives motion sensors to secure pag
 - Guest/office Wi-Fi often blocks devices from seeing each other. Use a home network, or turn on your phone's hotspot and join the laptop to it. That also works with no internet at all.
 - Make sure the URL under the QR code shows your laptop's Wi-Fi IP. Override with `LAN_IP=192.168.x.y npm start`.
 
+## Sports
+
+Pick **Badminton** or **Table tennis** in the lobby; every mode (1P, Practice, 2P, Online) works with both.
+
+Table tennis (`public/shared/tt/`):
+- Ball with drag, topspin/backspin (Magnus) and spin-aware bounces; table, net and floor contacts are sub-stepped so a 25 m/s smash can't pass through the net.
+- Shots: hard swing on a high ball = smash, normal = topspin drive, softer = block, soft = push (backspin, short). The solver aims for the first bounce on the opponent's half and always clears the net (fuzz-tested).
+- Serve bounces on your half first, then theirs (fuzz-tested). Net-clipping serve that lands legally = let.
+- Rules: the ball must bounce on your side before you can hit it; a second bounce, missing the table, or hitting your own half loses the point. Serve changes every 2 points (every point from 10-10); win by 2, no cap.
+- Shorter, tighter timing windows than badminton; feel settings (press `T`) are saved per sport.
+- `TTMatch` extends the badminton `Match`, so swing judging, lag compensation, replica sync and online play are shared; `public/shared/sports.js` creates the right match everywhere.
+
 ## Modes
 
 - **1 Player vs CPU**: easy / medium / hard.
@@ -70,8 +82,8 @@ test/              headless sim tests, fake phone controller
 ## Tests
 
 ```bash
-npm test                                    # sim, solver, timing, fusion
-npm run test:online                         # real server + two laggy sites (~60 s)
+npm test                                    # badminton + table tennis sims, solvers, rules, timing, fusion
+npm run test:online                         # real server + two laggy sites (~60 s); SPORT=tabletennis for TT
 node test/fake-online-friend.mjs CODE|new   # bot opponent for an online match in the browser
 node test/fake-controller.mjs ROOMCODE Bot 20   # joins a running room as a fake phone
 ```
@@ -86,6 +98,20 @@ How it works:
 - Your opponent's racket follows their real phone. Feel settings that change the rules (speed, windows, reach) are locked online so both sides play the same game.
 - Limit: a swing arriving after the shuttle already landed can't undo that point.
 - Trust: keyboard swings carry the screen's own timestamp, so a modified client could pick its timing within 250 ms. Fine between friends; phone swings are timed by the server.
+
+### Cloudflare deployment
+
+The same server code runs on Cloudflare Workers: static files from Workers Static Assets, and one Durable Object (`Hub`, in `worker/index.js`) running `Rooms` + `Online` with all WebSockets.
+```
+npm run cf:dev      # local Cloudflare runtime on http://localhost:8787
+npm run cf:deploy   # build dist/ and deploy (needs `npx wrangler login` once)
+TARGET=http://localhost:8787 npm run test:online   # run the online tests against it
+```
+After `cf:deploy`, the live Durable Object can keep running the old server code for a few minutes. Screens and server exchange a protocol version (`PROTOCOL` in `public/shared/sports.js`; bump it when messages change): an outdated page reloads itself, and with an outdated server, online play pauses with "server is updating" instead of misbehaving. Wait for that to clear before testing a deploy.
+
+`cf:build` stamps every script, stylesheet and import with a build version (`?v=…`), so right after a deploy a browser can't mix old cached modules with new ones.
+
+The match loop only runs while a match is being played, so the Durable Object can sleep when nobody is connected. Free plan uses SQLite-backed Durable Objects; no storage is actually used (state lives in memory).
 
 ### Playing over the internet
 

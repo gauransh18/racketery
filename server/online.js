@@ -8,14 +8,15 @@
 // Server -> screen:  online:joined {code, side, token, target} | online:error {reason}
 //                    online:lobby {names, connected, ready} | online:pong {c}
 //                    online:snap {s, paused} | online:ev {ev} | online:ori {side, q, w} | online:start {target}
-import { Match, PHASE } from '../public/shared/sim.js';
+import { createMatch, sportOf } from '../public/shared/sports.js';
 import { aimFromQuat } from '../public/shared/input.js';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const SNAP_MS = 33;
 const ORI_MS = 25;           // relay opponent racket orientation at ~40 Hz
 const MAX_ONE_WAY = 0.25;    // s: cap on swing back-dating
-const LAGCOMP = process.env.ONLINE_NO_LAGCOMP !== '1';
+const LAGCOMP = globalThis.process?.env?.ONLINE_NO_LAGCOMP !== '1';
+const clock = () => (globalThis.performance ? performance.now() : Date.now()); // ms; works in Node and Workers
 
 const num = (v, lo, hi, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 const quat = (q) => (Array.isArray(q) && q.length === 4 && q.every((v) => typeof v === 'number' && Number.isFinite(v)) ? q : null);
@@ -28,9 +29,8 @@ function send(ws, msg) {
 export class Online {
   constructor() {
     this.matches = new Map(); // code -> record
-    this.last = process.hrtime.bigint();
-    this.timer = setInterval(() => this.tick(), 1000 / 60);
-    this.timer.unref?.();
+    this.timer = null; // runs only while a match is being played (lets a Durable Object sleep otherwise)
+    this.last = 0;
   }
 
   // ---------- helpers ----------
@@ -99,7 +99,7 @@ export class Online {
   create(room, msg) {
     if (room.online) this.leave(room);
     const code = this.code();
-    const rec = { code, target: [7, 11, 21].includes(msg.target) ? msg.target : 11, sides: [null, null], match: null, running: false, lastSnap: 0 };
+    const rec = { code, sport: sportOf(msg.sport), target: [7, 11, 21].includes(msg.target) ? msg.target : 11, sides: [null, null], match: null, running: false, lastSnap: 0 };
     this.matches.set(code, rec);
     this.seat(rec, 0, room, msg.name);
   }
@@ -120,7 +120,7 @@ export class Online {
     const token = prev ? prev.token : Math.random().toString(36).slice(2) + Date.now().toString(36);
     rec.sides[side] = { room, token, name: String(name || `P${side + 1}`).slice(0, 16), ready: prev ? prev.ready : false, hold: false, oriAt: 0 };
     room.online = { code: rec.code, side };
-    send(room.host, { t: 'online:joined', code: rec.code, side, token, target: rec.target, playing: rec.running });
+    send(room.host, { t: 'online:joined', code: rec.code, side, token, target: rec.target, sport: rec.sport, playing: rec.running });
     this.lobby(rec);
   }
 
@@ -146,19 +146,20 @@ export class Online {
     const me = this.sideOf(room);
     if (!me) return;
     const { rec, side, s } = me;
-    send(room.host, { t: 'online:joined', code: rec.code, side, token: s.token, target: rec.target, playing: rec.running });
+    send(room.host, { t: 'online:joined', code: rec.code, side, token: s.token, target: rec.target, sport: rec.sport, playing: rec.running });
     this.lobby(rec);
   }
 
   maybeStart(rec) {
     if (rec.running || !rec.sides.every((s) => s && s.ready && this.connected(s))) return;
-    const m = new Match({ target: rec.target });
+    const m = createMatch(rec.sport, { target: rec.target }); // server uses the sport's own tune defaults
     rec.sides.forEach((s, i) => m.setPlayer(i, { kind: 'phone', name: s.name }));
     m.start();
     rec.match = m;
     rec.running = true;
+    this.ensureLoop();
     for (const s of rec.sides) s.ready = false;
-    this.toBoth(rec, { t: 'online:start', target: rec.target, names: rec.sides.map((s) => s.name) });
+    this.toBoth(rec, { t: 'online:start', target: rec.target, sport: rec.sport, names: rec.sides.map((s) => s.name) });
     this.lobby(rec);
   }
 
@@ -192,10 +193,18 @@ export class Online {
   }
 
   // ---------- loop ----------
+  ensureLoop() {
+    if (this.timer) return;
+    this.last = clock();
+    this.timer = setInterval(() => this.tick(), 1000 / 60);
+    this.timer.unref?.();
+  }
+
   tick() {
-    const now = process.hrtime.bigint();
-    const dt = Number(now - this.last) / 1e9;
+    const now = clock();
+    const dt = (now - this.last) / 1000;
     this.last = now;
+    if (![...this.matches.values()].some((r) => r.match && r.running)) { clearInterval(this.timer); this.timer = null; return; }
     const ms = Date.now();
     for (const rec of this.matches.values()) {
       if (!rec.match || !rec.running) continue;

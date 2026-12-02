@@ -5,3 +5,7 @@ node_modules/
 # local-only tool state
 .claude/settings.local.json
 .impeccable/hook.cache.json
+
+# Cloudflare build output
+dist/
+.wrangler/

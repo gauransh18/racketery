@@ -1,6 +1,6 @@
 // Online game over + rematch: game to 7 where only serves are hit (server wins each point fast).
 // Checks both sides see 'over', then both ready -> a second match starts at 0-0.
-import { startServer, site } from './online-helpers.mjs';
+import { startServer, site, addr } from './online-helpers.mjs';
 import { PHASE } from '../public/shared/sim.js';
 
 let fail = 0;
@@ -9,7 +9,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const server = await startServer(18100);
 try {
-  const a = await site(18100, 'Ana', 30), b = await site(18100, 'Bo', 30);
+  const a = await site(addr(18100), 'Ana', 30), b = await site(addr(18100), 'Bo', 30);
   const overs = [0, 0], starts = [0, 0];
   for (const [i, s] of [[0, a], [1, b]]) {
     // count starts / overs by wrapping the client hooks

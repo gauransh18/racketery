@@ -121,7 +121,19 @@ async function handler(req, res) {
 
 const rooms = new Rooms();
 const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
-wss.on('connection', (ws) => rooms.attach(ws));
+wss.on('connection', (ws) => {
+  rooms.connect(ws);
+  ws.on('message', (data) => rooms.raw(ws, data));
+  ws.on('close', () => { clearInterval(heartbeat); rooms.closed(ws); });
+  // Drop dead sockets (phones that lost Wi-Fi without closing).
+  ws.isAlive = true;
+  ws.on('pong', () => (ws.isAlive = true));
+  const heartbeat = setInterval(() => {
+    if (!ws.isAlive) return ws.terminate();
+    ws.isAlive = false;
+    try { ws.ping(); } catch {}
+  }, 10000);
+});
 
 function upgrade(server) {
   server.on('upgrade', (req, socket, head) => {

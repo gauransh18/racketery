@@ -1,10 +1,14 @@
-// Room relay. Transport-agnostic message shape: { t: type, ...payload }.
+// Room relay. Transport-agnostic: a connection ("conn") is anything with send(string),
+// readyState (1 = open) and close(). Node's `ws` sockets qualify as-is; the Cloudflare
+// Durable Object wraps its WebSockets. The host runtime calls connect / raw / closed.
+// Message shape: { t: type, ...payload }.
 // Host  -> server: host:create {code?}, to {slot, msg}, broadcast {msg}
 // Ctrl  -> server: join {code, pid, name}; everything else is relayed to host with {slot}.
 // Server -> host:  room {code}, player:join {slot,name}, player:leave {slot}, from {slot, msg}
 // Server -> ctrl:  joined {slot, code}, error {reason}, host:gone, plus relayed host msgs.
 
 import { Online } from './online.js';
+import { PROTOCOL } from '../public/shared/sports.js';
 
 const MAX_SLOTS = 2;
 const MSG_PER_SEC = 400; // phones stream ~120 msg/s; anything far beyond that is abuse
@@ -28,26 +32,26 @@ export class Rooms {
     this.online = new Online();
   }
 
-  attach(ws) {
+  connect(ws) {
     ws.role = null;
-    ws.isAlive = true;
-    ws.on('pong', () => (ws.isAlive = true));
-    const ping = setInterval(() => {
-      if (!ws.isAlive) return ws.terminate();
-      ws.isAlive = false;
-      try { ws.ping(); } catch {}
-    }, 10000);
-    let windowStart = Date.now(), count = 0;
-    ws.on('message', (data) => {
-      const now = Date.now();
-      if (now - windowStart > 1000) { windowStart = now; count = 0; }
-      if (++count > MSG_PER_SEC) return; // rate limit: drop
-      let msg;
-      try { msg = JSON.parse(data); } catch { return; }
-      if (!msg || typeof msg.t !== 'string') return;
-      this.onMessage(ws, msg);
-    });
-    ws.on('close', () => { clearInterval(ping); clearInterval(ws.rttTimer); this.onClose(ws); });
+    ws.rate = { start: Date.now(), count: 0 };
+  }
+
+  raw(ws, data) {
+    if (typeof data !== 'string') data = String(data);
+    if (data.length > 16 * 1024) return; // oversized: drop
+    const now = Date.now(), r = ws.rate;
+    if (now - r.start > 1000) { r.start = now; r.count = 0; }
+    if (++r.count > MSG_PER_SEC) return; // rate limit: drop
+    let msg;
+    try { msg = JSON.parse(data); } catch { return; }
+    if (!msg || typeof msg.t !== 'string') return;
+    this.onMessage(ws, msg);
+  }
+
+  closed(ws) {
+    clearInterval(ws.rttTimer);
+    this.onClose(ws);
   }
 
   onMessage(ws, msg) {
@@ -89,7 +93,7 @@ export class Rooms {
     room.host = ws;
     ws.role = 'host';
     ws.code = code;
-    send(ws, { t: 'room', code });
+    send(ws, { t: 'room', code, proto: PROTOCOL });
     room.players.forEach((p, slot) => {
       if (p && p.ws) send(ws, { t: 'player:join', slot, name: p.name });
     });

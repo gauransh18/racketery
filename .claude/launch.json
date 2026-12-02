@@ -17,6 +17,15 @@
         "online"
       ],
       "port": 8080
+    },
+    {
+      "name": "racketery-cf",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "cf:dev"
+      ],
+      "port": 8787
     }
   ]
 }

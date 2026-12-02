@@ -1,6 +1,7 @@
 // Scene, low-poly park environment, court, net, camera rig, effects.
 import * as THREE from 'three';
 import { COURT } from '/shared/physics.js';
+import { TABLE } from '/shared/tt/physics.js';
 import { mat } from './models.js';
 
 export function createWorld(canvas) {
@@ -30,8 +31,13 @@ export function createWorld(canvas) {
   scene.add(sun);
 
   buildGround(scene);
-  buildCourt(scene);
-  buildNet(scene);
+  // Each sport's playing area lives in its own group; setSport() shows one.
+  const courtGroup = new THREE.Group();
+  buildCourt(courtGroup);
+  buildNet(courtGroup);
+  const tableGroup = buildTable();
+  tableGroup.visible = false;
+  scene.add(courtGroup, tableGroup);
   const clouds = buildScenery(scene);
 
   // Shuttle blob shadow (reads depth far better than the real shadow alone).
@@ -73,7 +79,13 @@ export function createWorld(canvas) {
   let ringT = 9;
 
   // Camera rig with trauma-based shake.
-  const rig = { mode: 'lobby', pos: new THREE.Vector3(0, 7, 16), look: new THREE.Vector3(0, 1, 0), trauma: 0, shakeT: 0, orbit: 0, shakeScale: 1, bobT: 0 };
+  // Per-sport camera framing. back/up: behind-player camera; look: how far past the net to aim;
+  // fpAhead: first-person resting gaze distance; side: 2-player broadcast camera.
+  const CAMS = {
+    badminton: { back: 7.2, up: 4.3, shoulder: 0, lookBack: 2.5, lookMax: 2, lookH: 0.9, fpAhead: 9, fpClamp: 0.6, side: [13.5, 7.2], orbit: [15, 6.5], fpEye: 1.62 },
+    tabletennis: { back: 3.3, up: 2.8, shoulder: 0.8, lookBack: 0.9, lookMax: 0.5, lookH: 0.8, fpAhead: 4, fpClamp: 0.25, side: [4.6, 2.7], orbit: [6, 3.2], fpEye: 1.55 },
+  };
+  const rig = { mode: 'lobby', sport: 'badminton', pos: new THREE.Vector3(0, 7, 16), look: new THREE.Vector3(0, 1, 0), trauma: 0, shakeT: 0, orbit: 0, shakeScale: 1, bobT: 0 };
 
   function resize() {
     const w = innerWidth, h = innerHeight;
@@ -86,29 +98,32 @@ export function createWorld(canvas) {
 
   function updateCamera(dt, focus) {
     const tp = new THREE.Vector3(), tl = new THREE.Vector3();
+    const C = CAMS[rig.sport] || CAMS.badminton;
     if (rig.mode === 'lobby') {
       rig.orbit += dt * 0.08;
-      tp.set(Math.sin(rig.orbit) * 15, 6.5, Math.cos(rig.orbit) * 15);
-      tl.set(0, 1, 0);
+      const [r, h] = C.orbit;
+      tp.set(Math.sin(rig.orbit) * r, h, Math.cos(rig.orbit) * r);
+      tl.set(0, rig.sport === 'tabletennis' ? 0.7 : 1, 0);
     } else if (rig.mode === '1p') {
       // Behind and above player 1, nudged toward the action.
       // Behind "me" (either end of the court online): z sign flips with side.
       const sd = focus.side;
-      tp.set(focus.me.x * 0.35, 4.3, focus.me.z + sd * 7.2);
-      tl.set(focus.shuttle.x * 0.25, 0.9, sd * (Math.min(sd * focus.shuttle.z, 2) - 2.5));
+      // Over the off-hand shoulder (player's left = -sd in world x) so the body doesn't hide the table.
+      tp.set(focus.me.x * 0.35 - sd * C.shoulder, C.up, focus.me.z + sd * C.back);
+      tl.set(focus.shuttle.x * 0.25, C.lookH, sd * (Math.min(sd * focus.shuttle.z, C.lookMax) - C.lookBack));
     } else if (rig.mode === 'fp') {
       // Eyes of player 1. Head follows the shuttle part-way, never turns to look behind.
       const sd = focus.side;
       rig.bobT += focus.me.moving ? dt * 14 : 0;
       const bob = focus.me.moving ? Math.abs(Math.sin(rig.bobT)) * 0.035 : 0;
-      tp.set(focus.me.x, 1.62 + bob, focus.me.z + sd * 0.1);
-      const ahead = new THREE.Vector3(focus.me.x * 0.5, 1.2, focus.me.z - sd * 9);
-      const sh = new THREE.Vector3(focus.shuttle.x, Math.min(focus.shuttle.y, 7), sd * Math.min(sd * focus.shuttle.z, sd * focus.me.z - 0.6));
+      tp.set(focus.me.x, C.fpEye + bob, focus.me.z + sd * 0.1);
+      const ahead = new THREE.Vector3(focus.me.x * 0.5, rig.sport === 'tabletennis' ? 0.9 : 1.2, focus.me.z - sd * C.fpAhead);
+      const sh = new THREE.Vector3(focus.shuttle.x, Math.min(focus.shuttle.y, 7), sd * Math.min(sd * focus.shuttle.z, sd * focus.me.z - C.fpClamp));
       tl.copy(ahead).lerp(sh, focus.shuttleLive ? 0.55 : 0);
     } else {
       // Broadcast side view for two players.
-      tp.set(13.5, 7.2, focus.shuttle.z * 0.15);
-      tl.set(0, 0.6, focus.shuttle.z * 0.2);
+      tp.set(C.side[0], C.side[1], focus.shuttle.z * 0.15);
+      tl.set(0, rig.sport === 'tabletennis' ? 0.75 : 0.6, focus.shuttle.z * 0.2);
     }
     const fov = rig.mode === 'fp' ? 72 : 50;
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
@@ -132,9 +147,14 @@ export function createWorld(canvas) {
   function updateShuttleFx(dt, p, held, flying) {
     blob.position.x = p[0];
     blob.position.z = p[2];
-    const s = 1 + p[1] * 0.25;
+    // Table tennis: the shadow sits on the table top while the ball is over it.
+    const onTable = rig.sport === 'tabletennis' && Math.abs(p[0]) <= TABLE.halfWidth && Math.abs(p[2]) <= TABLE.halfLen && p[1] >= TABLE.height;
+    const floorY = onTable ? TABLE.height + 0.004 : 0.008;
+    blob.position.y = floorY;
+    const hAbove = Math.max(0, p[1] - floorY);
+    const s = (rig.sport === 'tabletennis' ? 0.28 : 1) * (1 + hAbove * 0.25);
     blob.scale.setScalar(s);
-    blob.material.opacity = Math.max(0.08, 0.38 - p[1] * 0.05);
+    blob.material.opacity = Math.max(0.08, 0.38 - hAbove * 0.05);
 
     if (flying) trailPts.unshift(p.slice());
     else trailPts.length = 0;
@@ -160,7 +180,7 @@ export function createWorld(canvas) {
 
     ringT += dt;
     ring.material.opacity = Math.max(0, 0.9 - ringT * 0.6);
-    ring.scale.setScalar(1 + ringT * 0.8);
+    ring.scale.setScalar((ring.userData.size || 1) * (1 + ringT * 0.8));
 
     for (const c of clouds) {
       c.position.x += dt * c.userData.speed;
@@ -181,8 +201,9 @@ export function createWorld(canvas) {
     }
   }
 
-  function landMark(x, z, isIn) {
-    ring.position.x = x; ring.position.z = z;
+  function landMark(x, z, isIn, y = 0.01, size = 1) {
+    ring.position.set(x, y, z);
+    ring.userData.size = size;
     ring.material.color.set(isIn ? 0x7dffa8 : 0xff5a4a);
     ringT = 0;
   }
@@ -191,6 +212,11 @@ export function createWorld(canvas) {
     renderer, scene, camera, rig,
     render: () => renderer.render(scene, camera),
     updateCamera, updateShuttleFx, puff, landMark,
+    setSport(sport) {
+      rig.sport = sport;
+      courtGroup.visible = sport !== 'tabletennis';
+      tableGroup.visible = sport === 'tabletennis';
+    },
     shake: (amount) => { rig.trauma = Math.min(1, rig.trauma + amount); },
   };
 }
@@ -228,14 +254,15 @@ function buildGround(scene) {
   ground.receiveShadow = true;
   scene.add(ground);
 
+}
+
+function buildCourt(scene) {
   // Court apron pad
   const pad = new THREE.Mesh(new THREE.BoxGeometry(COURT.halfWidthDoubles * 2 + 3.2, 0.06, COURT.halfLen * 2 + 4), mat(0x2f7a57));
   pad.position.y = -0.035;
   pad.receiveShadow = true;
   scene.add(pad);
-}
 
-function buildCourt(scene) {
   const surface = new THREE.Mesh(new THREE.BoxGeometry(COURT.halfWidthDoubles * 2, 0.02, COURT.halfLen * 2), mat(0x3fa36f));
   surface.position.y = -0.008;
   surface.receiveShadow = true;
@@ -294,6 +321,60 @@ function buildNet(scene) {
   tape.position.set(0, COURT.netHeight - 0.035, 0);
   tape.castShadow = true;
   scene.add(net, tape);
+}
+
+// Park ping-pong table on a concrete slab, low-poly.
+function buildTable() {
+  const g = new THREE.Group();
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.06, 8), mat(0xc9c3b6));
+  slab.position.y = -0.03;
+  slab.receiveShadow = true;
+  g.add(slab);
+  const W = TABLE.halfWidth * 2, L = TABLE.halfLen * 2, T = 0.03;
+  const top = new THREE.Mesh(new THREE.BoxGeometry(W, T, L), mat(0x1f5aa6));
+  top.position.y = TABLE.height - T / 2;
+  top.castShadow = true; top.receiveShadow = true;
+  g.add(top);
+  const white = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const line = (x, z, w, l) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), white);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, TABLE.height + 0.002, z);
+    g.add(m);
+  };
+  const lw = 0.02;
+  for (const sx of [-1, 1]) line(sx * (TABLE.halfWidth - lw / 2), 0, lw, L);
+  for (const sz of [-1, 1]) line(0, sz * (TABLE.halfLen - lw / 2), W, lw);
+  line(0, 0, 0.006, L);
+  // Legs: two chunky frames
+  const legMat = mat(0x3a3a4a);
+  for (const sz of [-1, 1]) for (const sx of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, TABLE.height - T, 0.06), legMat);
+    leg.position.set(sx * (TABLE.halfWidth - 0.15), (TABLE.height - T) / 2, sz * (TABLE.halfLen - 0.3));
+    leg.castShadow = true;
+    g.add(leg);
+  }
+  // Net
+  const NW = W + TABLE.netOver * 2;
+  for (const sx of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, TABLE.netH + 0.02, 6), mat(0x2b2b45));
+    post.position.set(sx * NW / 2, TABLE.height + (TABLE.netH + 0.02) / 2, 0);
+    g.add(post);
+  }
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const cx = c.getContext('2d');
+  cx.strokeStyle = '#1b1b2f'; cx.lineWidth = 4; cx.strokeRect(0, 0, 32, 32);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(NW / 0.015, TABLE.netH / 0.015);
+  const net = new THREE.Mesh(new THREE.PlaneGeometry(NW, TABLE.netH),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, alphaTest: 0.1 }));
+  net.position.set(0, TABLE.height + TABLE.netH / 2, 0);
+  const tape = new THREE.Mesh(new THREE.BoxGeometry(NW, 0.015, 0.006), mat(0xffffff));
+  tape.position.set(0, TABLE.height + TABLE.netH - 0.0075, 0);
+  g.add(net, tape);
+  return g;
 }
 
 function buildScenery(scene) {

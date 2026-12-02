@@ -15,7 +15,7 @@ export const DEFAULT_TUNE = {
   reach: 1.15,    // m horizontal reach from body centre
   perfect: 0.07,  // s either side of the ideal contact moment that counts as "perfect"
 };
-const AI_LEVELS = {
+export const AI_LEVELS = {
   easy:   { speed: 4.6, react: 0.32, aimErr: 0.75, miss: 0.16, smash: 0.25, power: 0.55 },
   medium: { speed: 5.4, react: 0.22, aimErr: 0.45, miss: 0.07, smash: 0.5, power: 0.75 },
   hard:   { speed: 6.3, react: 0.14, aimErr: 0.25, miss: 0.025, smash: 0.75, power: 0.92 },
@@ -23,23 +23,35 @@ const AI_LEVELS = {
   feeder: { speed: 7.5, react: 0.1, aimErr: 0.55, miss: 0, smash: 0, power: 0.6 },
 };
 
-const side = (slot) => (slot === 0 ? 1 : -1);    // sign of z for this player's half
-const rightX = (slot) => (slot === 0 ? 1 : -1);  // world x of this player's right hand side
+export const side = (slot) => (slot === 0 ? 1 : -1);    // sign of z for this player's half
+export const rightX = (slot) => (slot === 0 ? 1 : -1);  // world x of this player's right hand side
 
-function rand(seed) {
+export function rand(seed) {
   // Small deterministic PRNG so a server and clients can share outcomes if needed.
   let s = seed >>> 0 || 1;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
+// Badminton match. Other sports extend this class: the swing judging, timestamped
+// (lag-compensated) swings, timing verdicts, replica mode and snapshots live here and are
+// shared. Subclasses override the sport-specific hooks (flight, rules, shots, AI, reach).
 export class Match {
+  static SPORT = 'badminton';
+  static TUNE = DEFAULT_TUNE;
+  static AI_LEVELS = AI_LEVELS;
+  get baseZ() { return BASE_Z; }          // ready position depth
+  get pointPause() { return POINT_PAUSE; }
+  get humanSpeed() { return 6.2; }        // humans get generous auto-movement; timing is the skill
+  aiLevel(p) { const L = this.constructor.AI_LEVELS; return L[p.level] || L.medium; }
+
   constructor(opts = {}) {
+    this.sport = this.constructor.SPORT;
     this.target = opts.target || 11;
     this.practice = !!opts.practice;
     // Replica: a client-side copy that only moves things (physics, running) between
     // authoritative snapshots. No AI, no hit decisions, no scoring.
     this.replica = !!opts.replica;
-    this.tune = { ...DEFAULT_TUNE, ...(opts.tune || {}) };
+    this.tune = { ...this.constructor.TUNE, ...(opts.tune || {}) };
     this.rng = rand(opts.seed || Date.now());
     this.players = [0, 1].map((slot) => ({
       slot,
@@ -47,8 +59,8 @@ export class Match {
       name: slot === 0 ? 'P1' : 'P2',
       hand: 'R',
       level: 'medium',
-      x: 0, z: side(slot) * BASE_Z,
-      tx: 0, tz: side(slot) * BASE_Z,
+      x: 0, z: side(slot) * this.baseZ,
+      tx: 0, tz: side(slot) * this.baseZ,
       speed: 6.2,
       swingAt: -9,         // sim time of the latest live swing
       swing: null,         // {power, aim}
@@ -62,7 +74,7 @@ export class Match {
     this.phase = PHASE.LOBBY;
     this.phaseT = 0;
     this.t = 0;
-    this.shuttle = { p: [0, 1, BASE_Z], v: [0, 0, 0], held: true };
+    this.shuttle = { p: [0, 1, this.baseZ], v: [0, 0, 0], held: true }; // the shuttle, or the ball
     this.lastHitter = -1;
     this.lastShot = null;
     this.rallyLen = 0;
@@ -75,18 +87,14 @@ export class Match {
   setPlayer(slot, props) {
     Object.assign(this.players[slot], props);
     const p = this.players[slot];
-    if (p.kind === 'ai') {
-      const L = AI_LEVELS[p.level] || AI_LEVELS.medium;
-      p.speed = L.speed;
-    } else {
-      p.speed = 6.2; // humans get generous auto-movement; timing is the skill
-    }
+    p.speed = p.kind === 'ai' ? this.aiLevel(p).speed : this.humanSpeed;
   }
 
   start() {
     this.score = [0, 0];
     this.winner = -1;
     this.server = this.practice ? 1 : this.rng() < 0.5 ? 0 : 1;
+    this.firstServer = this.server;
     this.players.forEach((p) => this.setPlayer(p.slot, {}));
     this.setupServe();
   }
@@ -206,7 +214,7 @@ export class Match {
     if (this.phase === PHASE.POINT) {
       if (!sh.held && sh.p[1] > 0) this.flyShuttle();
       this.movePlayers();
-      if (this.phaseT > POINT_PAUSE) {
+      if (this.phaseT > this.pointPause) {
         if (this.winner >= 0) { this.phase = PHASE.OVER; this.phaseT = 0; this.emit({ type: 'over', winner: this.winner }); }
         else this.setupServe();
       }
@@ -216,6 +224,7 @@ export class Match {
     if (this.phase !== PHASE.RALLY) { this.movePlayers(); return; }
 
     this.flyShuttle();
+    if (this.phase !== PHASE.RALLY) { this.movePlayers(); return; } // the point just ended: no more hits
     for (const p of this.players) {
       this.trackWindow(p);
       this.aiThink(p);
@@ -263,15 +272,19 @@ export class Match {
 
   awardPoint(winner, reason) {
     if (this.practice) this.server = 1;     // the feeder always restarts; no score
-    else { this.score[winner]++; this.server = winner; }
+    else { this.score[winner]++; this.server = this.nextServer(winner); }
     this.phase = PHASE.POINT;
     this.phaseT = 0;
-    const [a, b] = this.score;
-    const cap = this.target + 9;
-    const w = !this.practice && (a >= this.target || b >= this.target) && (Math.abs(a - b) >= 2 || a === cap || b === cap);
-    if (w) this.winner = a > b ? 0 : 1;
+    if (!this.practice && this.gameWon()) this.winner = this.score[0] > this.score[1] ? 0 : 1;
     this.emit({ type: 'point', winner, reason, score: [...this.score], rally: this.rallyLen });
-    for (const p of this.players) { p.tx = 0; p.tz = side(p.slot) * BASE_Z; }
+    for (const p of this.players) { p.tx = 0; p.tz = side(p.slot) * this.baseZ; }
+  }
+
+  // Badminton: rally winner serves; first to target, win by 2, capped at target + 9.
+  nextServer(winner) { return winner; }
+  gameWon() {
+    const [a, b] = this.score, cap = this.target + 9;
+    return (a >= this.target || b >= this.target) && (Math.abs(a - b) >= 2 || a === cap || b === cap);
   }
 
   inReach(p) {
@@ -282,7 +295,7 @@ export class Match {
   }
 
   // Tuning helps humans only; the CPU keeps the default reach.
-  reachOf(p) { return p.kind === 'ai' ? DEFAULT_TUNE.reach : this.tune.reach; }
+  reachOf(p) { return p.kind === 'ai' ? this.constructor.TUNE.reach : this.tune.reach; }
 
   // Track when the incoming shuttle is hittable and predict the ideal contact moment.
   trackWindow(p) {
@@ -382,10 +395,10 @@ export class Match {
     this.lastShot = type;
     this.rallyLen++;
     if (this.phase === PHASE.SERVE) { this.phase = PHASE.RALLY; this.phaseT = 0; }
-    this.emit({ type: 'hit', who: slot, shot: type, power, speed: Math.hypot(...shot.v), p: sh.p.slice(), v: sh.v.slice() });
+    this.emit({ type: 'hit', who: slot, shot: type, power, speed: Math.hypot(...shot.v), p: sh.p.slice(), v: sh.v.slice(), ...this.hitExtra() });
     // Hitter recovers to base; receiver runs to intercept.
     const me = this.players[slot];
-    me.tx = 0; me.tz = side(slot) * BASE_Z;
+    me.tx = 0; me.tz = side(slot) * this.baseZ;
     for (const q of this.players) { q.win = null; q.judged = false; }
     this.planIntercept(1 - slot);
   }
@@ -394,7 +407,7 @@ export class Match {
   planIntercept(slot) {
     const p = this.players[slot];
     const path = predictPath(this.shuttle.p, this.shuttle.v, 5, 2);
-    const react = p.kind === 'ai' ? (AI_LEVELS[p.level] || AI_LEVELS.medium).react : 0.08;
+    const react = p.kind === 'ai' ? this.aiLevel(p).react : 0.08;
     let best = null, bestSlack = -Infinity;
     for (const s of path) {
       if (Math.sign(s.p[2]) !== side(slot)) continue;
@@ -425,7 +438,7 @@ export class Match {
   // ---------- AI ----------
   aiThink(p) {
     if (p.kind !== 'ai') return;
-    const L = AI_LEVELS[p.level] || AI_LEVELS.medium;
+    const L = this.aiLevel(p);
     if (this.phase === PHASE.SERVE) {
       if (p.slot === this.server && this.phaseT > 1.1) {
         const long = this.rng() < 0.45;
@@ -471,8 +484,12 @@ export class Match {
       lh: this.lastHitter, rl: this.rallyLen, ct: this.serveCourt || 1,
       sh: [...sh.p.map(r), ...sh.v.map(r), sh.held ? 1 : 0],
       pl: this.players.map((p) => [r(p.x), r(p.z), r(p.tx), r(p.tz), p.speed, p.moving ? 1 : 0, r(p.lastSwingAnim)]),
+      x: this.extraSnap(),
     };
   }
+  hitExtra() { return {}; }      // sport-specific fields on hit events (e.g. spin)
+  extraSnap() { return null; }   // sport-specific state (e.g. ball spin, bounce rules)
+  applyExtra() {}
 
   // Replica: a hit event carries the new trajectory; apply it now rather than waiting for a snapshot.
   applyHit(e) {
@@ -494,6 +511,7 @@ export class Match {
       p.moving = !!a[5];
       p.lastSwingAnim = a[6];
     });
+    if (s.x) this.applyExtra(s.x);
     this.acc = 0;
   }
 }

@@ -1,9 +1,11 @@
 // Host display: runs the match, renders it, relays phone input.
 import * as THREE from 'three';
-import { Match, PHASE, DEFAULT_TUNE } from '/shared/sim.js';
+import { PHASE } from '/shared/sim.js';
+import { createMatch, sportOf, tuneDefaults, PROTOCOL } from '/shared/sports.js';
+import { TABLE } from '/shared/tt/physics.js';
 import { aimFromQuat } from '/shared/input.js';
 import { createWorld } from './world.js';
-import { makePlayer, makeShuttle, setHand, setFirstPerson } from './models.js';
+import { makePlayer, makeShuttle, makeBall, setHand, setFirstPerson, setEquipment } from './models.js';
 import { sfx, unlockAudio } from './audio.js';
 import { OnlineClient } from '/shared/netclient.js';
 
@@ -12,15 +14,24 @@ const COLORS = [0xff6b4a, 0x3fb6ff];
 
 // ---------------- state ----------------
 const cfg = { mode: '1p', level: 'medium', target: 11, view: localStorage.getItem('rk.view') || 'third' };
-const TUNE_DEFAULTS = { ...DEFAULT_TUNE, speed: 1, cue: true, shake: true };
-const tune = { ...TUNE_DEFAULTS, ...JSON.parse(localStorage.getItem('rk.tune') || '{}') };
+cfg.sport = sportOf(localStorage.getItem('rk.sport'));
+// Feel settings are kept per sport: a badminton reach on a ping-pong table would make it trivial.
+const tuneDefaultsFull = () => ({ ...tuneDefaults(cfg.sport), speed: 1, cue: true, shake: true });
+const tuneKey = () => `rk.tune.${cfg.sport}`;
+const tune = {};
+function loadTune() {
+  const saved = localStorage.getItem(tuneKey()) || (cfg.sport === 'badminton' ? localStorage.getItem('rk.tune') : null);
+  for (const k of Object.keys(tune)) delete tune[k];
+  Object.assign(tune, tuneDefaultsFull(), JSON.parse(saved || '{}'));
+}
+loadTune();
 const simTune = () => ({ early: tune.early, late: tune.late, reach: tune.reach, perfect: tune.perfect });
 const stats = { hits: 0, perfect: 0, early: 0, late: 0, missed: 0 };
 const live = [{}, {}];               // per phone slot: last swing numbers, ori rate, rtt
 // Input sources per server slot (phones), and keyboard toggles per game player.
 const phones = [null, null];       // {name, hand, q: THREE.Quaternion, connected}
 const keyboard = [false, false];
-let match = new Match({ target: cfg.target });
+let match = createMatch(cfg.sport, { target: cfg.target });
 let screen = 'lobby';               // lobby | game | over
 let paused = false;
 let hitStop = 0;
@@ -29,7 +40,7 @@ let me = 0;                          // which game player this screen controls (
 
 // Online: the server runs the match; we render a replica kept in step with the server clock.
 const online = {
-  client: new OnlineClient(),
+  client: new OnlineClient(cfg.sport),
   code: null, side: -1, target: 11,
   lobby: { names: [null, null], connected: [false, false], ready: [false, false], playing: false },
   remote: { q: new THREE.Quaternion(), w: new THREE.Vector3(), at: 0 }, // opponent's racket
@@ -47,8 +58,18 @@ const players = COLORS.map((c, i) => {
   world.scene.add(p);
   return p;
 });
-const shuttle = makeShuttle();
-world.scene.add(shuttle);
+// The flying object: a shuttlecock or a ball, depending on the sport.
+const shuttleModel = makeShuttle(), ballModel = makeBall();
+world.scene.add(shuttleModel, ballModel);
+let shuttle = shuttleModel;
+const isTT = () => cfg.sport === 'tabletennis';
+function applySport() {
+  world.setSport(cfg.sport);
+  players.forEach((p) => setEquipment(p, cfg.sport));
+  shuttle = isTT() ? ballModel : shuttleModel;
+  (isTT() ? shuttleModel : ballModel).visible = false;
+  document.querySelectorAll('#sportSeg button').forEach((b) => b.classList.toggle('on', b.dataset.sport === cfg.sport));
+}
 const racketQ = [new THREE.Quaternion(), new THREE.Quaternion()];
 
 // ---------------- networking ----------------
@@ -117,6 +138,15 @@ function duplicate(slot, msg) {
 function onNet(m) {
   switch (m.t) {
     case 'room': {
+      checkVersion(m.proto);
+      // If we thought we were in an online match, the server re-seats us right after this.
+      // If it doesn't (it restarted, e.g. during a deploy), that match is gone: say so.
+      clearTimeout(seatCheck);
+      if (online.code) seatCheck = setTimeout(() => {
+        if (screen !== 'lobby') toLobby();
+        leaveOnline();
+        setOnlineStatus('The online match ended because the server restarted. Create or join a new one.', true);
+      }, 2000);
       roomCode = m.code;
       sessionStorage.setItem('rk.room', roomCode);
       online.inputSlot = null; // resend which phone plays, after (re)connecting
@@ -152,18 +182,40 @@ function onNet(m) {
   }
 }
 
+// ---------------- versions ----------------
+// Right after a deploy, a page and the server can briefly run different versions. An old page
+// reloads itself (once per version); an old server gets online play paused until it updates.
+let serverOutdated = false;
+let seatCheck = 0;
+function checkVersion(proto) {
+  if (serverOutdated) setOnlineStatus('');
+  serverOutdated = false;
+  if (proto === PROTOCOL) { sessionStorage.removeItem('rk.reloadedFor'); refreshLobby(); return; }
+  if (typeof proto === 'number' && proto > PROTOCOL) {
+    if (sessionStorage.getItem('rk.reloadedFor') !== String(proto)) {
+      sessionStorage.setItem('rk.reloadedFor', String(proto));
+      location.reload();
+    }
+    return;
+  }
+  serverOutdated = true; // server is older than this page: it is still updating
+  refreshLobby();
+}
+
 // ---------------- online ----------------
 function onOnline(m) {
   const now = performance.now();
   const c = online.client;
   switch (m.t) {
     case 'online:joined':
+      clearTimeout(seatCheck);
       // A reload mid-match comes back in another mode; switch to Online so we don't leave the match.
       if (cfg.mode !== 'online') {
         cfg.mode = 'online';
         document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === 'online'));
       }
       online.code = m.code; online.side = m.side; online.target = m.target;
+      if (m.sport) setSport(m.sport); // both screens must run the same game (never guess it)
       sessionStorage.setItem('rk.online', JSON.stringify({ code: m.code, token: m.token }));
       setOnlineStatus('');
       if (m.playing && screen === 'lobby') enterOnlineGame(online.lobby.names);
@@ -185,6 +237,7 @@ function onOnline(m) {
       c.onPong(m.c, now);
       break;
     case 'online:start':
+      if (m.sport) setSport(m.sport);
       online.lobby.names = m.names;
       enterOnlineGame(m.names);
       break;
@@ -214,7 +267,7 @@ function myName() {
 }
 
 $('onCreate').addEventListener('click', () => {
-  sendNet({ t: 'online:create', name: myName(), target: Number(cfg.target) });
+  sendNet({ t: 'online:create', name: myName(), target: Number(cfg.target), sport: cfg.sport });
   sfx.click();
 });
 $('onJoin').addEventListener('click', () => {
@@ -235,7 +288,7 @@ function leaveOnline() {
 }
 
 function enterOnlineGame(names) {
-  online.client.reset();
+  online.client.reset(cfg.sport);
   match = online.client.match;
   me = online.side;
   for (const pi of [0, 1]) {
@@ -329,6 +382,21 @@ function segment(id, key, onChange) {
   });
 }
 segment('modeSeg', 'mode', () => { resetSlotRows(); refreshLobby(); });
+segment('sportSeg', 'sport', () => setSport(cfg.sport, true));
+
+// Switch sport: scenery, equipment, the feel settings for that sport, and an idle match to match.
+function setSport(sport, fromUser = false) {
+  sport = sportOf(sport);
+  if (sport === cfg.sport && !fromUser && shuttle === (sport === 'tabletennis' ? ballModel : shuttleModel)) return;
+  if (fromUser && online.code) { leaveOnline(); setOnlineStatus('Left the online match to switch sport.', true); }
+  cfg.sport = sport;
+  localStorage.setItem('rk.sport', sport);
+  loadTune();
+  if (screen === 'lobby') match = createMatch(cfg.sport, { target: Number(cfg.target) });
+  applySport();
+  syncTuneUI();
+  applyTune();
+}
 segment('levelSeg', 'level');
 segment('viewSeg', 'view', () => localStorage.setItem('rk.view', cfg.view));
 document.querySelectorAll('#viewSeg button').forEach((b) => b.classList.toggle('on', b.dataset.view === cfg.view));
@@ -354,6 +422,8 @@ function refreshLobby() {
   if (!inOnlineGame()) me = on && online.side >= 0 ? online.side : 0;
   $('onlineField').hidden = !on;
   $('onPick').hidden = !!online.code;
+  $('onCreate').disabled = $('onJoin').disabled = serverOutdated;
+  if (on && serverOutdated) setOnlineStatus('The game server is updating. Online play will be back in a minute.', true);
   $('onIn').hidden = !online.code;
   $('onCodeShow').textContent = online.code || '';
   $('levelField').style.display = cfg.mode === '1p' ? '' : 'none';
@@ -432,6 +502,7 @@ function playerName(pi) {
 }
 function playerKind(pi) {
   if (isOnline() && pi !== me) return 'remote';
+  if (cfg.mode !== '2p' && !isOnline() && pi === 1) return 'ai'; // 1P / practice: P2 is always the CPU
   if (slotForPlayer(pi) >= 0) return 'phone';
   if (keyboard[isOnline() ? 0 : pi]) return 'keyboard';
   return 'ai';
@@ -441,7 +512,7 @@ function startMatch() {
   if (screen === 'lobby' && $('startBtn').disabled) return;
   unlockAudio();
   const practice = cfg.mode === 'practice';
-  match = new Match({ target: Number(cfg.target), practice, tune: simTune() });
+  match = createMatch(cfg.sport, { target: Number(cfg.target), practice, tune: simTune() });
   Object.assign(stats, { hits: 0, perfect: 0, early: 0, late: 0, missed: 0 });
   renderStats();
   for (const pi of [0, 1]) {
@@ -471,7 +542,7 @@ function beginGame({ practice, target, names }) {
   }
   $('scoreboard').hidden = practice;
   $('practiceStats').hidden = !practice;
-  shuttle.scale.setScalar(cfg.mode === '2p' ? 1.7 : cfg.view === 'first' ? 1.4 : 1); // far camera in 2P; tiny-looking in first person
+  shuttle.scale.setScalar(cfg.mode === '2p' ? (isTT() ? 1.5 : 1.7) : cfg.view === 'first' ? 1.4 : 1); // far camera in 2P; tiny-looking in first person
   $('lobby').hidden = true;
   $('over').hidden = true;
   $('hud').hidden = false;
@@ -484,7 +555,7 @@ function beginGame({ practice, target, names }) {
 
 function toLobby() {
   screen = 'lobby';
-  match = new Match({ target: Number(cfg.target) });
+  match = createMatch(cfg.sport, { target: Number(cfg.target) });
   world.rig.mode = 'lobby';
   setFirstPerson(players[0], false);
   setFirstPerson(players[1], false);
@@ -599,7 +670,10 @@ function showTiming(e) {
   if (s >= 0) { live[s].timing = `${e.result} ${e.ms > 0 ? '+' : ''}${e.ms}ms`; sendTo(s, { t: 'timing', result: e.result, ms: e.ms }); }
 }
 
-const SHOT_NAMES = { smash: 'SMASH!', clear: 'Clear', drop: 'Drop', net: 'Net shot', drive: 'Drive', lift: 'Lift' };
+const SHOT_NAMES = {
+  badminton: { smash: 'SMASH!', clear: 'Clear', drop: 'Drop', net: 'Net shot', drive: 'Drive', lift: 'Lift' },
+  tabletennis: { smash: 'SMASH!', drive: 'Topspin', block: 'Block', push: 'Push', lob: 'Lob' },
+};
 
 function handleEvents(events) {
   for (const e of events) {
@@ -607,16 +681,20 @@ function handleEvents(events) {
       case 'hit': {
         const big = e.shot === 'smash';
         if (big) { sfx.smash(); world.shake(0.55); if (!inOnlineGame()) hitStop = 0.07; world.puff(match.shuttle.p, 16, 0xffffff, 5); }
+        else if (isTT()) { sfx.paddle(e.power); world.shake(0.04); world.puff(match.shuttle.p, 3, 0xffffff, 1.2); }
         else { sfx.hit(e.power); world.shake(0.08); world.puff(match.shuttle.p, 6, 0xffffff, 2.5); }
         haptic(e.who, big ? 70 : 35);
         if (big) callout('SMASH!', e.who === 0 ? '#ff6b4a' : '#3fb6ff');
-        hint(SHOT_NAMES[e.shot] ? `${playerName(e.who)}: ${SHOT_NAMES[e.shot]}` : '');
+        const names = SHOT_NAMES[cfg.sport] || SHOT_NAMES.badminton;
+        hint(names[e.shot] ? `${playerName(e.who)}: ${names[e.shot]}` : '');
         break;
       }
       case 'timing': if (!inOnlineGame() || e.who === me) showTiming(e); break;
       case 'net': sfx.net(); world.puff(match.shuttle.p, 5, 0xdedede, 1.5); break;
       case 'whiff': sfx.whoosh(); break;
-      case 'land': sfx.land(e.in); world.landMark(e.x, e.z, e.in); world.puff([e.x, 0.05, e.z], 6, e.in ? 0x7dffa8 : 0xff5a4a, 2); break;
+      case 'land': sfx.land(e.in); world.landMark(e.x, e.z, e.in, 0.01, isTT() ? 0.5 : 1); world.puff([e.x, 0.05, e.z], 6, e.in ? 0x7dffa8 : 0xff5a4a, 2); break;
+      case 'bounce': sfx.pock(); world.landMark(e.x, e.z, true, TABLE.height + 0.003, 0.3); break;
+      case 'let': callout('LET', '#fbf6ea'); hint('Serve clipped the net: replay'); break;
       case 'point': {
         if (match.practice) {
           if (e.reason === 'out' || e.reason === 'into the net') callout(e.reason === 'out' ? 'OUT' : 'NET', '#fbf6ea');
@@ -778,7 +856,9 @@ function frame(now) {
   shuttle.position.set(sp[0], Math.max(sp[1], 0.03), sp[2]);
   const v = match.shuttle.v;
   const sv = Math.hypot(v[0], v[1], v[2]);
-  if (sv > 0.3) {
+  if (isTT()) {
+    shuttle.rotation.x += sv * dt * 3; // a ball just spins along
+  } else if (sv > 0.3) {
     // cork (local -y) leads along velocity
     shuttle.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3(v[0] / sv, v[1] / sv, v[2] / sv));
   } else if (match.shuttle.held) {
@@ -787,7 +867,7 @@ function frame(now) {
     shuttle.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), 1.2); // lying on its side
   }
   shuttle.visible = screen !== 'lobby';
-  world.updateShuttleFx(dt, sp, match.shuttle.held, screen === 'game' && !match.shuttle.held && sp[1] > 0.001);
+  world.updateShuttleFx(dt, sp, match.shuttle.held, screen === 'game' && !match.shuttle.held && sp[1] > (isTT() ? 0.025 : 0.001));
 
   updateCue(now);
   world.updateCamera(dt, {
@@ -844,7 +924,7 @@ function syncTuneUI() {
   });
 }
 function applyTune() {
-  localStorage.setItem('rk.tune', JSON.stringify(tune));
+  localStorage.setItem(tuneKey(), JSON.stringify(tune));
   Object.assign(match.tune, simTune());
   world.rig.shakeScale = tune.shake ? 1 : 0;
 }
@@ -857,7 +937,7 @@ document.querySelectorAll('[data-tune]').forEach((el) => el.addEventListener('in
 function toggleTune(open = $('tune').hidden) { $('tune').hidden = !open; if (open) syncTuneUI(); }
 $('tuneBtn').addEventListener('click', () => toggleTune(true));
 $('tuneClose').addEventListener('click', () => toggleTune(false));
-$('tuneReset').addEventListener('click', () => { Object.assign(tune, TUNE_DEFAULTS); syncTuneUI(); applyTune(); });
+$('tuneReset').addEventListener('click', () => { Object.assign(tune, tuneDefaultsFull()); syncTuneUI(); applyTune(); });
 addEventListener('keydown', (e) => { if (e.code === 'KeyT' && !e.repeat) toggleTune(); });
 
 // Live numbers from phones: input rate, round-trip time, last swing.
@@ -877,6 +957,7 @@ setInterval(() => {
   $('readout').textContent = lines.length ? lines.join('\n') : 'No phone connected. Swing a phone to see live numbers.';
 }, 1000);
 
+applySport();
 applyTune();
 refreshLobby();
 connect();

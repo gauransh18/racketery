@@ -51,6 +51,15 @@ export const sfx = {
     noise(0.06 + power * 0.05, 2400 + power * 1600, 1.2, 0.5 + power * 0.5);
     tone(900 + power * 500, 0.07, 0.25 + power * 0.2, 'triangle', 500);
   },
+  // Table tennis: hard little "tok" off the paddle, lighter "pock" off the table.
+  paddle(power = 0.5) {
+    tone(1500 + power * 700, 0.035, 0.35 + power * 0.25, 'triangle', 900);
+    noise(0.025, 4200, 1.5, 0.35 + power * 0.3);
+  },
+  pock() {
+    tone(2300, 0.025, 0.22, 'sine', 1600);
+    noise(0.015, 5200, 2, 0.18);
+  },
   smash() {
     noise(0.14, 3200, 0.8, 1.0);
     noise(0.25, 400, 0.7, 0.5, 'lowpass');

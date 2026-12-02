@@ -6,7 +6,13 @@ import { PHASE } from '../public/shared/sim.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// TARGET=http://localhost:8787 runs the tests against an already-running server
+// (e.g. `npm run cf:dev`, the Cloudflare Worker) instead of spawning Node.
+export const TARGET = process.env.TARGET || null;
+export const addr = (port) => TARGET || port;
+
 export function startServer(port, env = {}) {
+  if (TARGET) return Promise.resolve({ kill() {} });
   return new Promise((resolve, reject) => {
     const p = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(port), HTTPS_PORT: String(port + 363), ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
     p.stdout.on('data', (d) => { if (String(d).includes('Racketery running')) resolve(p); });
@@ -38,7 +44,7 @@ export async function site(port, name, delay) {
     if (m.t === 'room') resolveRoom(m.code);
     else if (m.t === 'online:joined') { s.side = m.side; s.joinedCode = m.code; resolveJoined(m); }
     else if (m.t === 'online:pong') s.client.onPong(m.c, now);
-    else if (m.t === 'online:start') s.client.reset();
+    else if (m.t === 'online:start') s.client.reset(m.sport);
     else if (m.t === 'online:snap') s.client.onSnap(m.s, m.paused, now);
     else if (m.t === 'online:ev') for (const e of m.ev) {
       s.client.onEvent(e, now);

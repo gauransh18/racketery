@@ -93,8 +93,12 @@ export function makePlayer(shirt, { hair = 0x3a2618, skin = 0xe8b48a, shorts = 0
   const racket = makeRacket(shirt);
   racket.position.y = -0.06;
   hand.add(racket);
+  const paddle = makePaddle(shirt);
+  paddle.position.y = -0.04;
+  paddle.visible = false;
+  hand.add(paddle);
 
-  root.userData = { body, legs, offArm, shoulder, armPivot, racket, torso };
+  root.userData = { body, legs, offArm, shoulder, armPivot, racket, paddle, torso };
   return root;
 }
 
@@ -107,6 +111,38 @@ export function setFirstPerson(player, on) {
   const side = Math.sign(shoulder.position.x) || 1;
   if (on) shoulder.position.set(0.3 * side, 1.22, -0.18);
   else shoulder.position.set(0.27 * side, 1.42, 0);
+}
+
+// Table tennis paddle: same axes as the racket (handle along +y, face normal along z).
+export function makePaddle(rubberColor) {
+  const g = new THREE.Group();
+  const handle = mesh(new THREE.BoxGeometry(0.03, 0.1, 0.024), mat(0xc9874f));
+  handle.position.y = 0.05;
+  const blade = mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 14), mat(0xc9874f));
+  blade.rotation.x = Math.PI / 2;
+  blade.scale.set(1, 1, 1.08);
+  blade.position.y = 0.17;
+  // Red rubber on one face, black on the other (like a real bat).
+  const front = mesh(new THREE.CylinderGeometry(0.073, 0.073, 0.004, 14), mat(rubberColor === 0x3fb6ff ? 0x2b2b45 : 0xd8343a));
+  front.rotation.x = Math.PI / 2; front.position.set(0, 0.17, 0.008);
+  const back = mesh(new THREE.CylinderGeometry(0.073, 0.073, 0.004, 14), mat(0x1b1b1f));
+  back.rotation.x = Math.PI / 2; back.position.set(0, 0.17, -0.008);
+  g.add(handle, blade, front, back);
+  return g;
+}
+
+// Show the racket for badminton, the paddle for table tennis.
+export function setEquipment(player, sport) {
+  const { racket, paddle } = player.userData;
+  racket.visible = sport !== 'tabletennis';
+  paddle.visible = sport === 'tabletennis';
+}
+
+export function makeBall() {
+  const g = new THREE.Group();
+  const ball = mesh(new THREE.IcosahedronGeometry(0.02 * 1.6, 1), mat(0xfff7e8, { roughness: 0.5 })); // drawn a bit large to read on a TV
+  g.add(ball);
+  return g;
 }
 
 // Mirror the racket arm for left-handers.

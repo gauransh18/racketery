@@ -2,9 +2,10 @@
 // network delay, bots that swing at the moment their *replica* says is ideal.
 // Checks: both sites see the same points; lag compensation keeps well-timed swings on time.
 // Run: node test/online.test.mjs   (takes ~60 s)
-import { startServer, site, bot } from './online-helpers.mjs';
+import { startServer, site, bot, addr, TARGET } from './online-helpers.mjs';
 
-const DELAY = Number(process.env.DELAY || 70);  // ms one-way, each direction, per socket
+const DELAY = Number(process.env.DELAY || 70);
+const SPORT = process.env.SPORT || 'badminton';  // ms one-way, each direction, per socket
 const SECONDS = Number(process.env.SECONDS || 25);
 let fail = 0;
 const check = (c, m) => { if (!c) { fail++; console.error('FAIL', m); } };
@@ -13,9 +14,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function run(port, env, label) {
   const server = await startServer(port, env);
   try {
-    const a = await site(port, 'Ana', DELAY);
-    const b = await site(port, 'Bo', DELAY);
-    a.screen.send({ t: 'online:create', name: 'Ana', target: 21 });
+    const a = await site(addr(port), 'Ana', DELAY);
+    const b = await site(addr(port), 'Bo', DELAY);
+    a.screen.send({ t: 'online:create', name: 'Ana', target: 21, sport: SPORT });
     await a.joinedP;
     b.screen.send({ t: 'online:join', code: a.joinedCode, name: 'Bo' });
     await b.joinedP;
@@ -38,15 +39,17 @@ async function run(port, env, label) {
   }
 }
 
-const on = await run(18080, {}, `lag comp ON  (${DELAY} ms each way)`);
+const on = await run(18080, {}, `${SPORT} lag comp ON  (${DELAY} ms each way)`);
 check(on.a.side === 0 && on.b.side === 1, 'sides not assigned');
 check(on.a.points.length >= 2, 'too few points played');
 check(on.a.points.join() === on.b.points.join(), 'sites disagree on the score sequence');
 check(on.total - (on.tally.missed || 0) >= 4, 'too few swings judged');
 check((on.tally.perfect || 0) >= (on.total - (on.tally.missed || 0)) * 0.8, 'well-timed swings should mostly be perfect with lag compensation');
 
-const off = await run(18090, { ONLINE_NO_LAGCOMP: '1' }, `lag comp OFF (${DELAY} ms each way)`);
-check(off.meanAbs > on.meanAbs + 40, 'lag compensation should clearly reduce timing error');
+if (!TARGET) { // the comparison run needs a server we can start with lag compensation switched off
+  const off = await run(18090, { ONLINE_NO_LAGCOMP: '1' }, `${SPORT} lag comp OFF (${DELAY} ms each way)`);
+  check(off.meanAbs > on.meanAbs + 40, 'lag compensation should clearly reduce timing error');
+}
 
 if (fail) { console.error(`\n${fail} check(s) failed`); process.exit(1); }
 console.log('\nonline checks passed');

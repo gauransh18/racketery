@@ -5,23 +5,25 @@
 // s.t + time since it arrived + one-way delay. The replica is stepped up to that, so the
 // shuttle is drawn where the server has it right now. Between hits the shuttle's flight is
 // deterministic, so this is exact; only an opponent's hit causes a jump, blended out visually.
-import { Match } from './sim.js';
+import { createMatch } from './sports.js';
 import { DT } from './physics.js';
 
 const BLEND = 0.09;      // s: time constant for easing out snapshot corrections
 const MAX_CATCHUP = 0.5; // s: never fast-forward more than this in one frame
 
 export class OnlineClient {
-  constructor() {
-    this.match = new Match({ replica: true });
+  constructor(sport = 'badminton') {
+    this.sport = sport;
+    this.match = createMatch(sport, { replica: true });
     this.anchor = null;      // { st: server time, at: local ms when received }
     this.rtts = [];
     this.paused = true;
     this.off = { sh: [0, 0, 0], pl: [[0, 0], [0, 0]] }; // visual-only correction offsets
   }
 
-  reset() {
-    this.match = new Match({ replica: true });
+  reset(sport = this.sport) {
+    this.sport = sport;
+    this.match = createMatch(sport, { replica: true });
     this.anchor = null;
     this.paused = true;
     this.off = { sh: [0, 0, 0], pl: [[0, 0], [0, 0]] };
