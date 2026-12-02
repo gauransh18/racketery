@@ -1,6 +1,6 @@
 // Fusion + axis-mapping checks with a synthetic phone. Run: node test/motion.test.mjs
 import { AxisMapper, Fusion, integrate, bodyRate, angleBetween } from '../public/shared/motion.js';
-import { normalize } from '../public/shared/quat.js';
+import { normalize, fromDeviceOrientation, facingFrom, gameFrame, mul, rotate } from '../public/shared/quat.js';
 
 let fail = 0;
 const check = (c, m) => { if (!c) { fail++; console.error('FAIL', m); } };
@@ -67,6 +67,32 @@ for (const lagSteps of [4, 0]) for (const [name, toRaw] of Object.entries(conven
   const err = angleBetween(f.q, still) * 180 / Math.PI;
   console.log(`drift after 10 s of biased gyro: ${err.toFixed(2)}°`);
   check(err < 2, 'fusion does not correct gyro drift');
+}
+
+// Gravity-true racket frame: calibration sets only yaw (which way the screen is).
+{
+  const close = (a, b, eps = 0.02) => a.every((v, i) => Math.abs(v - b[i]) < eps);
+  const toGame = (cal, q) => normalize(mul(gameFrame(facingFrom(cal)), q));
+  for (const alpha of [0, 37, 140, 275]) {
+    const upright = fromDeviceOrientation(alpha, 90, 0);   // screen toward you, top up
+    const g = toGame(upright, upright);
+    check(close(rotate(g, [0, 1, 0]), [0, 1, 0]) && close(rotate(g, [0, 0, 1]), [0, 0, 1]), `upright phone at alpha ${alpha} is the neutral racket`);
+    // Calibrating in a sloppy pose (tilted, rolled) must not change the result.
+    const sloppy = fromDeviceOrientation(alpha + 4, 65, 22);
+    const g2 = toGame(sloppy, upright);
+    check(close(rotate(g2, [0, 1, 0]), [0, 1, 0], 0.03), `sloppy calibration pose leaves tilt untouched (alpha ${alpha})`);
+    // Tip the top 30 degrees toward the screen: the racket top leans toward the net (-z) by 30.
+    const tipped = toGame(upright, fromDeviceOrientation(alpha, 60, 0));
+    const top = rotate(tipped, [0, 1, 0]);
+    check(close(top, [0, Math.cos(Math.PI / 6), -Math.sin(Math.PI / 6)]), `30 degree forward tip reads as 30 degrees (alpha ${alpha}): ${top.map((v) => v.toFixed(2))}`);
+  }
+  // Yaw: turn the phone 40 degrees left of the screen; the racket face turns left by 40.
+  const cal = fromDeviceOrientation(10, 90, 0);
+  const turned = toGame(cal, fromDeviceOrientation(50, 90, 0));
+  const face = rotate(turned, [0, 0, -1]);
+  const yawDeg = Math.atan2(face[0], -face[2]) * 180 / Math.PI;
+  check(Math.abs(Math.abs(yawDeg) - 40) < 1, `40 degree turn reads as ${yawDeg.toFixed(1)}`);
+  console.log('gravity-true frame checks done');
 }
 
 if (fail) { console.error(`${fail} check(s) failed`); process.exit(1); }

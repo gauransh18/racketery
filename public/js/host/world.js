@@ -83,7 +83,7 @@ export function createWorld(canvas) {
   // fpAhead: first-person resting gaze distance; side: 2-player broadcast camera.
   const CAMS = {
     badminton: { back: 7.2, up: 4.3, shoulder: 0, lookBack: 2.5, lookMax: 2, lookH: 0.9, fpAhead: 9, fpClamp: 0.6, side: [13.5, 7.2], orbit: [15, 6.5], fpEye: 1.62 },
-    tabletennis: { back: 3.3, up: 2.8, shoulder: 0.8, lookBack: 0.9, lookMax: 0.5, lookH: 0.8, fpAhead: 4, fpClamp: 0.25, side: [4.6, 2.7], orbit: [6, 3.2], fpEye: 1.55 },
+    tabletennis: { back: 2.7, up: 2.3, shoulder: 0.15, lookBack: 0.9, lookMax: 0.5, lookH: 0.8, fpAhead: 4, fpClamp: 0.25, side: [4.6, 2.7], orbit: [6, 3.2], fpEye: 1.55 },
   };
   const rig = { mode: 'lobby', sport: 'badminton', pos: new THREE.Vector3(0, 7, 16), look: new THREE.Vector3(0, 1, 0), trauma: 0, shakeT: 0, orbit: 0, shakeScale: 1, bobT: 0 };
 

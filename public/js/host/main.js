@@ -343,9 +343,7 @@ function onPhone(slot, msg) {
       refreshLobby();
       break;
     case 'calib':
-      ph.q.identity();
-      ph.w.set(0, 0, 0);
-      break;
+      break; // orientation stays absolute (gravity-true); only the phone's yaw reference changed
     case 'swing':
       if (pi < 0 || screen !== 'game' || paused) break;
       live[slot].power = msg.power;
@@ -818,7 +816,44 @@ function animateRacket(pi, dt) {
   // Phones: prediction already handles lag, so only a light touch of smoothing for jitter.
   const phoneDriven = remoteLive || mp.kind === 'phone' || (screen === 'lobby' && s >= 0);
   racketQ[pi].slerp(target, 1 - Math.exp(-dt * (phoneDriven ? PHONE_SMOOTH : 30)));
-  players[pi].userData.armPivot.quaternion.copy(racketQ[pi]);
+  if (isTT()) placePaddle(pi, dt);
+  else players[pi].userData.armPivot.quaternion.copy(racketQ[pi]);
+}
+
+// Table tennis: the floating paddle takes the phone's exact orientation. Its position rests at
+// the player's racket hand, and reaches toward an incoming ball so the blade meets it on contact.
+const _ball = new THREE.Vector3(), _blade = new THREE.Vector3(), _goal = new THREE.Vector3();
+const paddleAt = [new THREE.Vector3(0.28, 1.0, -0.32), new THREE.Vector3(0.28, 1.0, -0.32)];
+function placePaddle(pi, dt) {
+  const g = players[pi], { paddleRig, wrist } = g.userData;
+  wrist.quaternion.copy(racketQ[pi]);
+  const mp = match.players[pi];
+  const hs = mp.hand === 'L' ? -1 : 1;
+  // First person: rest the paddle higher and further out so it sits in view (lower right).
+  const fpMe = world.rig.mode === 'fp' && pi === me;
+  const rest = fpMe ? _goal.set(0.26 * hs, 1.24, -0.52) : _goal.set(0.28 * hs, 1.0, -0.32);
+  // Ball in this player's local frame (players at +z face -z; at -z they're turned around).
+  const sp = inOnlineGame() ? online.client.shuttleDraw() : match.shuttle.p;
+  const flip = pi === 0 ? 1 : -1;
+  _ball.set((sp[0] - g.position.x) * flip, sp[1], (sp[2] - g.position.z) * flip);
+  const incoming = screen === 'game' && match.phase === PHASE.RALLY && match.lastHitter === 1 - pi && _ball.z > -1.6;
+  let w = 0;
+  if (incoming) {
+    const d = Math.hypot(_ball.x - rest.x, _ball.z - rest.z);
+    w = Math.max(0, Math.min(1, (1.25 - d) / 0.6)); // 0 far away, 1 within ~0.65 m
+  }
+  if (w > 0) {
+    // Put the blade centre (not the grip) on the ball: blade = wrist pivot + R * (0, 0.15, -0.12).
+    _blade.set(0, 0.15, -0.12).applyQuaternion(racketQ[pi]).add(wrist.position);
+    _ball.sub(_blade);
+    // Stay within arm's reach of the shoulder.
+    const sh = new THREE.Vector3(0.2 * hs, 1.3, 0);
+    const off = _ball.clone().sub(sh);
+    if (off.length() > 0.85) _ball.copy(sh).add(off.setLength(0.85));
+    rest.lerp(_ball, w);
+  }
+  paddleAt[pi].lerp(rest, 1 - Math.exp(-dt * (w > 0 ? 16 : 8)));
+  paddleRig.position.copy(paddleAt[pi]);
 }
 
 function frame(now) {

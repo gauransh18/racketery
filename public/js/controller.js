@@ -1,5 +1,5 @@
 // Phone controller: reads gyro/accelerometer, detects swings locally, streams racket orientation.
-import { fromDeviceOrientation, mul, conj, normalize, IDENTITY } from '/shared/quat.js';
+import { fromDeviceOrientation, mul, normalize, IDENTITY, facingFrom, gameFrame } from '/shared/quat.js';
 import { AxisMapper, Fusion, bodyRate } from '/shared/motion.js';
 
 const $ = (id) => document.getElementById(id);
@@ -197,7 +197,9 @@ function onMsg(m) {
 
 // ---------- sensors ----------
 let qRaw = null;     // device -> earth
-let calib = null;    // device -> earth at calibration
+// Calibration only fixes which way "toward the screen" is (yaw). Tilt always comes from real
+// gravity, so the racket's angle matches the phone's angle no matter how you held it to calibrate.
+let calib = null;    // earth -> game frame rotation (set from the facing direction)
 let rateScale = 1;   // 1 if deg/s, 57.3 if a browser reports rad/s
 let hasGyro = false;
 let strongAccelCount = 0, maxRate = 0;
@@ -241,7 +243,7 @@ function onOrientation(e) {
   fusion.orientation(qOri);
   qRaw = mapper.map ? fusion.q : qOri;
   // Auto-calibrate on the first sample so the racket and aim are sane before the user taps Calibrate.
-  if (!calib) { calib = qRaw.slice(); send({ t: 'calib' }); }
+  if (!calib) { calib = gameFrame(facingFrom(qRaw)); send({ t: 'calib' }); }
   streamOrientation(now);
 }
 
@@ -263,7 +265,7 @@ function renderSensorInfo() {
 
 function relQuat() {
   if (!qRaw) return IDENTITY;
-  return calib ? normalize(mul(conj(calib), qRaw)) : qRaw;
+  return calib ? normalize(mul(calib, qRaw)) : qRaw; // device -> game frame
 }
 
 // Send on every sensor update (capped ~120 Hz) with angular velocity so the screen can predict ahead.
@@ -277,9 +279,9 @@ function streamOrientation(now = performance.now()) {
 
 $('calib').addEventListener('click', () => {
   if (!qRaw) { $('status').textContent = 'No orientation data yet. Move the phone a little and try again.'; return; }
-  calib = qRaw.slice();
+  calib = gameFrame(facingFrom(qRaw));
   send({ t: 'calib' });
-  $('status').textContent = 'Calibrated. Swing to hit! Recalibrate any time the racket drifts.';
+  $('status').textContent = 'Calibrated. The racket now copies your phone. If it ever points sideways while you face the screen, tap Calibrate again.';
   if (!localStorage.getItem('rk.swingChecked')) startSwingCheck(); // first time only
   if (navigator.vibrate) navigator.vibrate(20);
 });

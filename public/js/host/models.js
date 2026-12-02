@@ -93,12 +93,19 @@ export function makePlayer(shirt, { hair = 0x3a2618, skin = 0xe8b48a, shorts = 0
   const racket = makeRacket(shirt);
   racket.position.y = -0.06;
   hand.add(racket);
+  // Table tennis: no body, just a floating paddle that IS the phone. `paddleRig` is placed at the
+  // grip; the paddle turns about a virtual wrist just behind the grip so swings arc naturally.
+  const paddleRig = new THREE.Group();
+  const wrist = new THREE.Group();          // rotated by the phone's orientation
+  wrist.position.set(0, -0.03, 0.12);
   const paddle = makePaddle(shirt);
-  paddle.position.y = -0.04;
-  paddle.visible = false;
-  hand.add(paddle);
+  paddle.position.set(0, 0.03 - 0.05, -0.12); // grip (handle middle) lands on the rig origin
+  wrist.add(paddle);
+  paddleRig.add(wrist);
+  paddleRig.visible = false;
+  root.add(paddleRig);
 
-  root.userData = { body, legs, offArm, shoulder, armPivot, racket, paddle, torso };
+  root.userData = { body, legs, offArm, shoulder, armPivot, racket, paddle, paddleRig, wrist, torso };
   return root;
 }
 
@@ -118,7 +125,7 @@ export function makePaddle(rubberColor) {
   const g = new THREE.Group();
   const handle = mesh(new THREE.BoxGeometry(0.03, 0.1, 0.024), mat(0xc9874f));
   handle.position.y = 0.05;
-  const blade = mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 14), mat(0xc9874f));
+  const blade = mesh(new THREE.CylinderGeometry(0.077, 0.077, 0.012, 18), mat(0xc9874f));
   blade.rotation.x = Math.PI / 2;
   blade.scale.set(1, 1, 1.08);
   blade.position.y = 0.17;
@@ -131,11 +138,11 @@ export function makePaddle(rubberColor) {
   return g;
 }
 
-// Show the racket for badminton, the paddle for table tennis.
+// Badminton: the full player with a racket. Table tennis: only the floating paddle.
 export function setEquipment(player, sport) {
-  const { racket, paddle } = player.userData;
-  racket.visible = sport !== 'tabletennis';
-  paddle.visible = sport === 'tabletennis';
+  const { body, paddleRig } = player.userData;
+  body.visible = sport !== 'tabletennis';
+  paddleRig.visible = sport === 'tabletennis';
 }
 
 export function makeBall() {
