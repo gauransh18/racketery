@@ -93,19 +93,23 @@ export function makePlayer(shirt, { hair = 0x3a2618, skin = 0xe8b48a, shorts = 0
   const racket = makeRacket(shirt);
   racket.position.y = -0.06;
   hand.add(racket);
-  // Table tennis: no body, just a floating paddle that IS the phone. `paddleRig` is placed at the
-  // grip; the paddle turns about a virtual wrist just behind the grip so swings arc naturally.
+  // No people: just a floating racket (or paddle) that IS the phone. The rig sits at the grip;
+  // the racket turns about a virtual wrist just behind the grip so swings arc naturally.
+  // (The body above is kept only for reference poses; it's never shown.)
   const paddleRig = new THREE.Group();
   const wrist = new THREE.Group();          // rotated by the phone's orientation
   wrist.position.set(0, -0.03, 0.12);
   const paddle = makePaddle(shirt);
-  paddle.position.set(0, 0.03 - 0.05, -0.12); // grip (handle middle) lands on the rig origin
-  wrist.add(paddle);
+  paddle.position.set(0, 0.03 - 0.05, -0.12); // grip (handle middle, y=0.05) lands on the rig origin
+  const floatRacket = makeRacket(shirt);
+  floatRacket.scale.setScalar(1.4);                  // drawn larger: it's alone on a big court
+  floatRacket.position.set(0, 0.03 - 0.1 * 1.4, -0.12); // badminton grip middle is y=0.1 (scaled)
+  wrist.add(paddle, floatRacket);
   paddleRig.add(wrist);
-  paddleRig.visible = false;
   root.add(paddleRig);
+  body.visible = false;
 
-  root.userData = { body, legs, offArm, shoulder, armPivot, racket, paddle, paddleRig, wrist, torso };
+  root.userData = { body, legs, offArm, shoulder, armPivot, racket, paddle, floatRacket, paddleRig, wrist, torso };
   return root;
 }
 
@@ -138,11 +142,12 @@ export function makePaddle(rubberColor) {
   return g;
 }
 
-// Badminton: the full player with a racket. Table tennis: only the floating paddle.
+// Both sports: no body, only the floating racket for that sport.
 export function setEquipment(player, sport) {
-  const { body, paddleRig } = player.userData;
-  body.visible = sport !== 'tabletennis';
-  paddleRig.visible = sport === 'tabletennis';
+  const { body, paddle, floatRacket } = player.userData;
+  body.visible = false;
+  paddle.visible = sport === 'tabletennis';
+  floatRacket.visible = sport !== 'tabletennis';
 }
 
 export function makeBall() {

@@ -816,12 +816,16 @@ function animateRacket(pi, dt) {
   // Phones: prediction already handles lag, so only a light touch of smoothing for jitter.
   const phoneDriven = remoteLive || mp.kind === 'phone' || (screen === 'lobby' && s >= 0);
   racketQ[pi].slerp(target, 1 - Math.exp(-dt * (phoneDriven ? PHONE_SMOOTH : 30)));
-  if (isTT()) placePaddle(pi, dt);
-  else players[pi].userData.armPivot.quaternion.copy(racketQ[pi]);
+  placePaddle(pi, dt);
 }
 
-// Table tennis: the floating paddle takes the phone's exact orientation. Its position rests at
-// the player's racket hand, and reaches toward an incoming ball so the blade meets it on contact.
+// The floating racket/paddle takes the phone's exact orientation. Its position rests at the
+// player's racket hand, and reaches toward an incoming ball/shuttle so the head meets it on contact.
+// Per sport: rest spot, where the hitting surface is relative to the grip, how far the arm reaches.
+const RIG = {
+  tabletennis: { rest: [0.28, 1.0, -0.32], fpRest: [0.26, 1.24, -0.52], head: 0.15, shoulder: [0.2, 1.3, 0], arm: 1.0, near: 1.25, ramp: 0.6, zMin: -1.6 },
+  badminton: { rest: [0.3, 1.2, -0.3], fpRest: [0.3, 1.15, -0.55], head: 0.66, shoulder: [0.2, 1.45, 0], arm: 1.5, near: 2.0, ramp: 0.8, zMin: -3 },
+};
 const _ball = new THREE.Vector3(), _blade = new THREE.Vector3(), _goal = new THREE.Vector3();
 const paddleAt = [new THREE.Vector3(0.28, 1.0, -0.32), new THREE.Vector3(0.28, 1.0, -0.32)];
 function placePaddle(pi, dt) {
@@ -829,30 +833,35 @@ function placePaddle(pi, dt) {
   wrist.quaternion.copy(racketQ[pi]);
   const mp = match.players[pi];
   const hs = mp.hand === 'L' ? -1 : 1;
-  // First person: rest the paddle higher and further out so it sits in view (lower right).
+  const R = RIG[cfg.sport] || RIG.badminton;
+  // First person: rest it higher / further out so it sits in view (lower right).
   const fpMe = world.rig.mode === 'fp' && pi === me;
-  const rest = fpMe ? _goal.set(0.26 * hs, 1.24, -0.52) : _goal.set(0.28 * hs, 1.0, -0.32);
+  const [rx, ry, rz] = fpMe ? R.fpRest : R.rest;
+  const rest = _goal.set(rx * hs, ry, rz);
   // Ball in this player's local frame (players at +z face -z; at -z they're turned around).
   const sp = inOnlineGame() ? online.client.shuttleDraw() : match.shuttle.p;
   const flip = pi === 0 ? 1 : -1;
-  _ball.set((sp[0] - g.position.x) * flip, sp[1], (sp[2] - g.position.z) * flip);
-  const incoming = screen === 'game' && match.phase === PHASE.RALLY && match.lastHitter === 1 - pi && _ball.z > -1.6;
+  // Aim slightly ahead of the ball by the follow's own lag, so the head arrives with it, not after.
+  const sv = match.shuttle.v, LEAD = 0.035;
+  _ball.set((sp[0] + sv[0] * LEAD - g.position.x) * flip, sp[1] + sv[1] * LEAD, (sp[2] + sv[2] * LEAD - g.position.z) * flip);
+  const incoming = screen === 'game' && match.phase === PHASE.RALLY && match.lastHitter === 1 - pi && _ball.z > R.zMin;
   let w = 0;
   if (incoming) {
     const d = Math.hypot(_ball.x - rest.x, _ball.z - rest.z);
-    w = Math.max(0, Math.min(1, (1.25 - d) / 0.6)); // 0 far away, 1 within ~0.65 m
+    w = Math.max(0, Math.min(1, (R.near - d) / R.ramp)); // 0 far away, 1 when close
   }
   if (w > 0) {
-    // Put the blade centre (not the grip) on the ball: blade = wrist pivot + R * (0, 0.15, -0.12).
-    _blade.set(0, 0.15, -0.12).applyQuaternion(racketQ[pi]).add(wrist.position);
+    // Put the centre of the head (not the grip) on it: head = wrist pivot + R * (0, head, -0.12),
+    // where `head` is the head centre's height above the wrist pivot in the racket's own frame.
+    _blade.set(0, R.head, -0.12).applyQuaternion(racketQ[pi]).add(wrist.position);
     _ball.sub(_blade);
     // Stay within arm's reach of the shoulder.
-    const sh = new THREE.Vector3(0.2 * hs, 1.3, 0);
+    const sh = new THREE.Vector3(R.shoulder[0] * hs, R.shoulder[1], R.shoulder[2]);
     const off = _ball.clone().sub(sh);
-    if (off.length() > 0.85) _ball.copy(sh).add(off.setLength(0.85));
+    if (off.length() > R.arm) _ball.copy(sh).add(off.setLength(R.arm));
     rest.lerp(_ball, w);
   }
-  paddleAt[pi].lerp(rest, 1 - Math.exp(-dt * (w > 0 ? 16 : 8)));
+  paddleAt[pi].lerp(rest, 1 - Math.exp(-dt * (w > 0.5 ? 30 : w > 0 ? 16 : 8)));
   paddleRig.position.copy(paddleAt[pi]);
 }
 
@@ -999,4 +1008,4 @@ connect();
 requestAnimationFrame(frame);
 
 // Debug handle for tests in the browser console.
-window.__rk = { get match() { return match; }, startMatch, toLobby, cfg, keyboard, refreshLobby, racketQ, phones, online, get me() { return me; } };
+window.__rk = { get match() { return match; }, startMatch, toLobby, cfg, keyboard, refreshLobby, racketQ, phones, online, players, get me() { return me; } };

@@ -41,6 +41,9 @@ Table tennis (`public/shared/tt/`):
 
 ## How the racket works
 
+- **No people, just rackets.** Each player is a floating racket (badminton) or paddle (table tennis) that takes the phone's exact orientation. It rests at the racket hand and reaches for the incoming shuttle/ball so the head meets it at contact (measured: within ~5 cm median).
+- **Gravity-true tilt.** Calibrate only records which way the screen is; tilt and twist come from real gravity, so the racket's angle is the phone's angle.
+
 - Players move automatically to the shuttle. Your job is timing, power and aim.
 - The phone detects swings itself (peak of rotation speed) and sends one `swing` message with power and the racket's orientation.
 - **Power + contact height** pick the shot: hard swing on a high shuttle = smash, hard = clear/drive/lift, soft = drop or net shot.
