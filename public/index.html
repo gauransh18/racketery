@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Racketery</title>
+<link rel="stylesheet" href="/css/host.css">
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/build/three.module.js" } }
+</script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <!-- In-game HUD -->
+  <div id="hud" hidden>
+    <div id="scoreboard">
+      <div class="side p0"><span class="nm" id="n0">P1</span><span class="sv" id="sv0">●</span><span class="pts" id="s0">0</span></div>
+      <div class="to" id="toLabel">to 11</div>
+      <div class="side p1"><span class="pts" id="s1">0</span><span class="sv" id="sv1">●</span><span class="nm" id="n1">P2</span></div>
+    </div>
+    <div id="callout"></div>
+    <div id="timing"></div>
+    <div id="practiceStats" hidden></div>
+    <div id="hint"></div>
+    <div id="pauseBanner" hidden></div>
+    <div id="fpCue"></div>
+  </div>
+
+  <!-- Lobby -->
+  <section id="lobby" class="overlay">
+    <div class="card">
+      <h1 class="logo">RACKET<span>ERY</span></h1>
+      <p class="tag">Low-poly badminton. Your phone is the racket.</p>
+
+      <div class="cols">
+        <div class="join">
+          <img id="qr" alt="QR code to join with a phone" width="200" height="200">
+          <div class="code-wrap">Room <b id="roomCode">····</b></div>
+          <a id="joinUrl" class="url" href="#" target="_blank" rel="noopener"></a>
+        </div>
+
+        <div class="setup">
+          <div class="field">
+            <div class="lbl">Mode</div>
+            <div class="seg" id="modeSeg">
+              <button data-mode="1p" class="on">1 Player vs CPU</button>
+              <button data-mode="2p">2 Players</button>
+              <button data-mode="practice">Practice</button>
+              <button data-mode="online">Online</button>
+            </div>
+          </div>
+          <div class="field" id="onlineField" hidden>
+            <div class="lbl">Online match</div>
+            <div class="online-row" id="onPick">
+              <button id="onCreate" class="ghost" type="button">Create match</button>
+              <span class="or">or</span>
+              <input id="onCode" maxlength="5" autocomplete="off" spellcheck="false" placeholder="CODE" aria-label="Match code">
+              <button id="onJoin" class="ghost" type="button">Join</button>
+            </div>
+            <div class="online-row" id="onIn" hidden>
+              <div class="oncode">Match code <b id="onCodeShow">·····</b></div>
+              <button id="onLeave" class="ghost" type="button">Leave</button>
+            </div>
+            <p id="onStatus" class="onstatus"></p>
+          </div>
+          <div class="field" id="viewField">
+            <div class="lbl">View</div>
+            <div class="seg" id="viewSeg">
+              <button data-view="third">Third person</button>
+              <button data-view="first">First person</button>
+            </div>
+          </div>
+          <div class="field" id="levelField">
+            <div class="lbl">CPU level</div>
+            <div class="seg" id="levelSeg">
+              <button data-level="easy">Easy</button>
+              <button data-level="medium" class="on">Medium</button>
+              <button data-level="hard">Hard</button>
+            </div>
+          </div>
+          <div class="field" id="targetField">
+            <div class="lbl">Game to</div>
+            <div class="seg" id="targetSeg">
+              <button data-target="7">7</button>
+              <button data-target="11" class="on">11</button>
+              <button data-target="21">21</button>
+            </div>
+          </div>
+
+          <ul id="slots">
+            <li data-slot="0"><span class="sw"></span><span class="who">P1</span><span class="st">Scan the QR code</span>
+              <label class="kb"><input type="checkbox" data-kb="0"> keyboard</label></li>
+            <li data-slot="1"><span class="sw"></span><span class="who">P2</span><span class="st">Scan the QR code</span>
+              <label class="kb"><input type="checkbox" data-kb="1"> keyboard</label></li>
+          </ul>
+
+          <div class="row left">
+            <button id="startBtn" class="big" disabled>Start match</button>
+            <button id="tuneBtn" class="ghost" type="button">Feel settings</button>
+          </div>
+        </div>
+      </div>
+
+      <details class="help">
+        <summary>How to connect a phone</summary>
+        <ol>
+          <li>Phone and this computer on the same Wi-Fi (guest Wi-Fi often blocks this; a phone hotspot works). On a Mac, allow <i>node</i> to accept incoming connections.</li>
+          <li>Scan the code. The phone warns about the certificate once: on iPhone tap <i>Show Details → visit this website</i>; on Android tap <i>Advanced → Proceed</i>.</li>
+          <li>Tap Connect and allow motion access. Lock the phone in portrait.</li>
+          <li>Hold it like a racket handle, screen facing you, and tap <i>Calibrate</i>. Watch the racket on screen follow your hand.</li>
+        </ol>
+        <p><b>Practice</b> mode has a CPU partner feeding you shots with no score, and shows whether each swing was early, late or perfect. Press <kbd>T</kbd> any time for feel settings.</p>
+        <p><b>Keyboard</b>: P1 swings with <kbd>Space</kbd> (hold <kbd>W</kbd> smash, <kbd>S</kbd> soft, <kbd>A</kbd>/<kbd>D</kbd> aim). P2 swings with <kbd>Enter</kbd> (<kbd>↑</kbd> smash, <kbd>↓</kbd> soft, <kbd>←</kbd>/<kbd>→</kbd> aim). <kbd>Esc</kbd> returns to this menu.</p>
+      </details>
+    </div>
+  </section>
+
+  <!-- Feel / tuning panel (T toggles) -->
+  <aside id="tune" hidden>
+    <header><b>Feel settings</b><button id="tuneClose" class="x" type="button" aria-label="Close">×</button></header>
+    <label>Game speed <output data-out="speed"></output><input type="range" data-tune="speed" min="0.6" max="1.2" step="0.05"></label>
+    <p class="hint">Slower gives more time to read the shuttle. Good for learning.</p>
+    <label>Early window <output data-out="early"></output><input type="range" data-tune="early" min="0.08" max="0.4" step="0.01"></label>
+    <label>Late grace <output data-out="late"></output><input type="range" data-tune="late" min="0" max="0.3" step="0.01"></label>
+    <p class="hint">How long before / after the shuttle is in reach a swing still counts. Raise late grace if phone lag makes good swings miss.</p>
+    <label>Reach <output data-out="reach"></output><input type="range" data-tune="reach" min="0.8" max="1.7" step="0.05"></label>
+    <label>Perfect window <output data-out="perfect"></output><input type="range" data-tune="perfect" min="0.03" max="0.14" step="0.01"></label>
+    <label class="check"><input type="checkbox" data-tune="cue"> Hit cue ring under your player</label>
+    <label class="check"><input type="checkbox" data-tune="shake"> Screen shake</label>
+    <div class="readout" id="readout">Swing a phone to see live numbers.</div>
+    <button id="tuneReset" class="ghost" type="button">Reset to defaults</button>
+  </aside>
+
+  <!-- Game over -->
+  <section id="over" class="overlay" hidden>
+    <div class="card small">
+      <h2 id="overTitle">P1 wins!</h2>
+      <p id="overScore" class="big-score">11 – 7</p>
+      <p id="overStats" class="tag"></p>
+      <div class="row">
+        <button id="againBtn" class="big">Rematch</button>
+        <button id="menuBtn" class="ghost">Menu</button>
+      </div>
+      <p class="tag">Or tap <i>Start / Next</i> on a phone.</p>
+    </div>
+  </section>
+
+  <script type="module" src="/js/host/main.js"></script>
+</body>
+</html>

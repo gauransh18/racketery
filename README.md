@@ -1,0 +1,96 @@
+# Racketery
+
+Low-poly badminton where your phone is the racket. The game runs in a browser on a laptop or TV; phones join by QR code and stream gyro data over the local network. Nothing to install on the phone.
+
+## Run
+
+```bash
+npm install
+npm start
+```
+
+Open http://localhost:8080 on the computer, scan the QR code with a phone on the same Wi-Fi.
+
+The phone page is served over HTTPS (iOS only gives motion sensors to secure pages) with a self-signed certificate stored in `.cert/`. Each phone shows a warning the first time: on iPhone tap **Show Details → visit this website**, on Android **Advanced → Proceed**.
+
+### If a phone can't connect
+
+- macOS asks once whether `node` may accept incoming connections. Click **Allow**, or phones fail silently (System Settings → Network → Firewall to change it later).
+- Guest/office Wi-Fi often blocks devices from seeing each other. Use a home network, or turn on your phone's hotspot and join the laptop to it. That also works with no internet at all.
+- Make sure the URL under the QR code shows your laptop's Wi-Fi IP. Override with `LAN_IP=192.168.x.y npm start`.
+
+## Modes
+
+- **1 Player vs CPU**: easy / medium / hard.
+- **2 Players (local)**: two phones, or a phone and the keyboard, or two keyboards.
+- **View** (1P and Practice): third person behind your player, or first person from their eyes. In first person you see your racket arm and the screen edge glows gold when the shuttle is in reach. 2P always uses the side view, since both players share one screen.
+- **Practice**: a CPU coach feeds you shots with no score. Every swing is rated *perfect*, *early* or *late* (with milliseconds) on the TV and the phone.
+- Keyboard: P1 `Space` swing (hold `W` smash, `S` soft, `A`/`D` aim). P2 `Enter` (`↑`, `↓`, `←`/`→`). `Esc` back to menu.
+
+## How the racket works
+
+- Players move automatically to the shuttle. Your job is timing, power and aim.
+- The phone detects swings itself (peak of rotation speed) and sends one `swing` message with power and the racket's orientation.
+- **Power + contact height** pick the shot: hard swing on a high shuttle = smash, hard = clear/drive/lift, soft = drop or net shot.
+- **Aim** comes from where the racket face points at contact (`public/shared/input.js`).
+- Calibrate any time the on-screen racket drifts from your hand.
+- A gold ring lights up at your feet while the shuttle is in reach (toggle in Feel settings).
+
+## Phone ↔ screen link
+
+- **Direct link (WebRTC):** after joining, each phone opens a direct data connection to its screen over the local network. The server only introduces them. Racket orientation then never touches the server (lower lag, no server cost for local play). The phone shows `P1 · direct` or `P1 · via server`; so do the lobby and the `T` panel.
+- **Fallback:** if a direct link can't form (some routers isolate devices, or WebRTC is unavailable), everything keeps working through the server.
+- Swings and buttons go both ways at once; the screen ignores the duplicate. Online matches read the server copy, so lag compensation there is unchanged.
+- **Local lag compensation:** in 1P, Practice and local 2P, the screen back-dates each phone swing by that phone's measured one-way delay (≤250 ms), the same idea as online.
+- **Swing check:** the first time you calibrate, the phone asks for 3 normal swings and sets sensitivity so a normal swing is a clear and a hard one smashes. Redo it any time under Settings.
+
+## Racket tracking
+
+- **Gyro fusion (phone):** the gyroscope drives the racket at full sensor rate with no smoothing lag; orientation events only correct drift while the phone is fairly still. Browsers label gyro axes differently, so the phone learns the mapping from your first few seconds of movement (least-squares fit), saves it, and relearns if it ever disagrees. Settings on the phone shows the tracking mode.
+- **Streaming:** sent on every sensor update (up to ~120/s) with angular velocity.
+- **Prediction (screen):** the racket is extended forward by its angular velocity to cancel network and frame delay, then lightly smoothed.
+- Measured with `test/spin-phone.mjs` (12 rad/s swing): on-screen error median 1.3°, worst 2.5°, down from 11.7° / 19.4° without prediction.
+
+## Feel settings (press `T`)
+
+Live sliders, saved in the browser: game speed, early window, late grace (absorbs phone lag), reach, perfect window, hit-cue ring, screen shake. The panel also shows each phone's update rate, network lag and last swing power/aim. The phone shows a live graph of swing speed against the trigger line; use its sensitivity slider if swings don't register.
+
+## Layout
+
+```
+server/            HTTP :8080 + HTTPS :8443, room relay over WebSocket
+public/shared/     pure game logic (no DOM / Three.js): physics, shot solver, rules, AI
+public/js/host/    Three.js renderer, lobby, HUD, audio
+public/js/controller.js   phone sensors + swing detection
+test/              headless sim tests, fake phone controller
+```
+
+`public/shared/` has no browser dependencies on purpose: the online mode can import the same `Match` in Node and run it on the server.
+
+## Tests
+
+```bash
+npm test                                    # sim, solver, timing, fusion
+npm run test:online                         # real server + two laggy sites (~60 s)
+node test/fake-online-friend.mjs CODE|new   # bot opponent for an online match in the browser
+node test/fake-controller.mjs ROOMCODE Bot 20   # joins a running room as a fake phone
+```
+
+## Online multiplayer
+
+Each player has their own screen and phone. One opens **Online → Create match** and shares the 5-letter code; the other opens the same game address, picks **Online**, types the code and **Join**. Both press **Ready** (or Start / Next on the phone).
+
+How it works:
+- The server runs the real match (`server/online.js`, same `Match` as offline). Screens render a local copy kept on the server's clock (`public/shared/netclient.js`). Between hits the shuttle's flight is deterministic, so the incoming shot is drawn exactly where the server has it.
+- Phones send swings straight to the server, not through the screen. The server measures each phone's lag and judges the swing at the moment it really happened (up to 250 ms back). Tested at 70 ms each way: well-timed swings average 5 ms off with this, 67 ms without.
+- Your opponent's racket follows their real phone. Feel settings that change the rules (speed, windows, reach) are locked online so both sides play the same game.
+- Limit: a swing arriving after the shuttle already landed can't undo that point.
+- Trust: keyboard swings carry the screen's own timestamp, so a modified client could pick its timing within 250 ms. Fine between friends; phone swings are timed by the server.
+
+### Playing over the internet
+
+Both screens and phones must reach the same server.
+- **Same Wi-Fi:** works as is (each person opens `http://<host-ip>:8080`).
+- **Host from your computer (free):** `npm run online`. It opens a Cloudflare quick tunnel (`brew install cloudflared` once), starts the server with that public address, and keeps the Mac awake. The lobby and QR code use the public address, so phones get a real certificate (no warning) and your friend sees which address to open. The address changes every run; quick tunnels have no uptime guarantee, fine for friendly games. Tested with a bot friend on this same machine going out through the tunnel: ~21 ms round trip, both screens agreed on every point. A real remote friend adds their own internet delay, which lag compensation covers.
+- **Cloud host** with long-lived WebSockets (Fly.io, Render, Railway; not serverless): `npm start` with `PORT` from the host, `NO_HTTPS=1` and `PUBLIC_URL` set to the app's https address.
+

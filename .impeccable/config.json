@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "public/index.html"
+        ],
+        "createdAt": "2026-12-02T10:10:03.310Z",
+        "reason": "agent decision: QR <img> src is set at runtime by main.js once the room code exists"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "public/index.html"
+        ],
+        "createdAt": "2026-12-02T10:31:34.313Z",
+        "reason": "agent decision: #fpCue gold edge glow is a functional first-person hit-timing cue, not decorative styling"
+      }
+    ]
+  }
+}

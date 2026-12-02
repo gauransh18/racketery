@@ -1,0 +1,78 @@
+:root {
+  --bg: #14142b;
+  --panel: #1f1f3d;
+  --ink: #f4f1e8;
+  --mute: #9c9bc0;
+  --accent: #ffcf3f;
+  --p0: #ff6b4a;
+  --p1: #3fb6ff;
+  --me: var(--p0);
+  font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overscroll-behavior: none; }
+body { user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+#app { min-height: 100%; padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)); }
+.screen { display: none; flex-direction: column; gap: 16px; max-width: 460px; margin: 0 auto; }
+.screen.active { display: flex; }
+
+.logo { font-size: 44px; letter-spacing: 0.04em; margin: 24px 0 0; font-weight: 900; }
+.logo span { color: var(--accent); }
+.sub { margin: 0 0 12px; color: var(--mute); }
+
+label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--mute); }
+input:not([type=range]) {
+  font: inherit; font-size: 22px; color: var(--ink); background: var(--panel);
+  border: 2px solid #34345e; border-radius: 14px; padding: 14px 16px; outline: none;
+}
+input:focus { border-color: var(--accent); }
+#code { text-transform: uppercase; letter-spacing: 0.3em; font-weight: 800; }
+
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+.big {
+  font-size: 22px; font-weight: 800; padding: 22px; border-radius: 18px;
+  background: var(--accent); color: #1b1b2f; box-shadow: 0 6px 0 #b8901a;
+  transition: transform 80ms ease-out, box-shadow 80ms ease-out;
+}
+.big:active { transform: translateY(4px); box-shadow: 0 2px 0 #b8901a; }
+.mid { flex: 1; font-size: 17px; font-weight: 700; padding: 16px; border-radius: 14px; background: var(--panel); border: 2px solid #34345e; }
+.mid:active { transform: scale(0.97); }
+.ghost { color: var(--mute); }
+.row { display: flex; gap: 12px; }
+
+.hand { display: flex; background: var(--panel); border-radius: 14px; padding: 4px; }
+.seg { flex: 1; padding: 12px; border-radius: 10px; background: transparent; color: var(--mute); font-weight: 700; }
+.seg.on { background: #34345e; color: var(--ink); }
+
+.msg { min-height: 1.4em; color: #ff8f7a; margin: 0; }
+header { display: flex; justify-content: space-between; align-items: center; }
+#who { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 800; }
+#dot { width: 18px; height: 18px; border-radius: 50%; background: var(--me); box-shadow: 0 0 0 4px color-mix(in srgb, var(--me) 30%, transparent); }
+.pill { font-size: 13px; padding: 6px 10px; border-radius: 99px; background: var(--panel); color: var(--mute); }
+.pill.ok { color: #7dffa8; }
+.pill.bad { color: #ff8f7a; }
+
+#status { font-size: 20px; line-height: 1.35; min-height: 3.2em; padding: 16px; background: color-mix(in srgb, var(--me) 12%, var(--panel)); border-radius: 16px; }
+
+#meter { position: relative; height: 28px; background: var(--panel); border-radius: 10px; overflow: hidden; }
+#meterFill { position: absolute; inset: 0 auto 0 0; width: 0%; background: linear-gradient(90deg, #7dffa8, var(--accent) 60%, var(--p0)); transition: width 60ms linear; }
+#meterPeak { position: absolute; top: 0; bottom: 0; width: 4px; left: 0%; background: var(--ink); transition: left 120ms ease-out; }
+#meterLabel { margin-top: 6px; font-size: 14px; color: var(--mute); }
+
+#feedback { min-height: 44px; font-size: 32px; font-weight: 900; text-align: center; letter-spacing: 0.02em; }
+#feedback.pop { animation: pop 380ms cubic-bezier(.2,1.6,.4,1); }
+#feedback small { font-size: 16px; font-weight: 700; color: var(--mute); margin-left: 6px; }
+@keyframes pop { from { transform: scale(1.5); } }
+#traceWrap { background: var(--panel); border-radius: 14px; padding: 10px 12px 8px; }
+#trace { width: 100%; height: 90px; display: block; }
+.traceKey { font-size: 12px; color: var(--mute); display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.k-line { width: 16px; height: 0; border-top: 2px dashed var(--mute); }
+.k-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-left: 10px; }
+
+details { background: var(--panel); border-radius: 14px; padding: 12px 16px; }
+summary { font-weight: 700; color: var(--mute); }
+details label { margin-top: 12px; }
+.hint { font-size: 13px; color: var(--mute); margin: 8px 0 0; }
+
+body.flash #status { animation: flash 240ms ease-out; }
+@keyframes flash { from { background: var(--me); color: #1b1b2f; } to { background: var(--panel); } }

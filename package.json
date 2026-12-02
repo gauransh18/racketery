@@ -1,0 +1,22 @@
+{
+  "name": "racketery",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node test/sim.test.mjs && node test/motion.test.mjs",
+    "start": "node server/index.js",
+    "test:online": "node test/online.test.mjs && node test/online-rematch.test.mjs",
+    "online": "node scripts/online.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "selfsigned": "^5.5.0",
+    "three": "^0.187.0",
+    "ws": "^8.23.1"
+  }
+}

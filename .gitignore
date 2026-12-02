@@ -1,0 +1,7 @@
+node_modules/
+.cert/
+.DS_Store
+
+# local-only tool state
+.claude/settings.local.json
+.impeccable/hook.cache.json

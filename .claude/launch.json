@@ -1,0 +1,22 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "racketery",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "start"
+      ],
+      "port": 8080
+    },
+    {
+      "name": "racketery-online",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "online"
+      ],
+      "port": 8080
+    }
+  ]
+}
