@@ -1,6 +1,22 @@
 # Racketery
 
-Low-poly badminton where your phone is the racket. The game runs in a browser on a laptop or TV; phones join by QR code and stream gyro data over the local network. Nothing to install on the phone.
+Your phone is the racket. Or the paddle, or the bat.
+
+Low-poly **badminton, table tennis, tennis, pickleball, squash and cricket** in the browser. The game runs on a laptop or TV; phones join by scanning a QR code and stream their gyroscope, and the racket on screen copies the phone's exact angle. Nothing to install on the phone.
+
+**Play: [play.racketery.workers.dev](https://play.racketery.workers.dev)**
+
+![Cricket: batting against a CPU bowler, the bat follows the phone](docs/cricket.jpg)
+![Table tennis](docs/tabletennis.jpg)
+
+- **The phone is the racket.** Gyro fusion on the phone, prediction on the screen: the on-screen racket stays within about 1–2° of the phone in a 12 rad/s swing.
+- **Cricket with real bat physics.** No shot list: where the ball goes comes from the bat's measured angle and angular velocity at contact, so the face, the back of the bat, edges, toe and handle all behave differently. Contact is judged on phone-timestamped poses, so network jitter doesn't change the result.
+- **Modes:** 1 player vs CPU, practice with timing feedback (early/late in ms), local 2 players in split screen, and online matches between two screens (server-authoritative with lag compensation).
+- **Direct link:** phones connect to the screen over WebRTC when they can, with the server as fallback.
+- **Runs anywhere:** a small Node server for local play, or Cloudflare Workers + one Durable Object for the hosted version.
+- Pure, headless-tested game logic (`public/shared/`): physics, shot solvers, rules, AI, fuzz tests.
+
+Built with three.js, Web Audio (all sounds synthesized), WebRTC, WebSockets, Node and Cloudflare Workers.
 
 ## Run
 

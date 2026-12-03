@@ -1028,7 +1028,7 @@ function frame(now) {
     me: { x: players[pi].position.x, z: players[pi].position.z, moving: match.players[pi].moving },
     side: match.facing(pi),
     shuttle: { x: sp[0], y: sp[1], z: sp[2] },
-    shuttleLive: screen === 'game' && !match.shuttle.held && sp[1] > 0.001,
+    shuttleLive: screen === 'game' && match.phase === PHASE.RALLY && !match.shuttle.held && sp[1] > 0.001, // dead balls don't steer the camera
   });
   // Split screen: player 1 on the left half, player 2 on the right, each behind their own racket.
   world.updateCamera(dt, focusFor(isSplit() && screen !== 'lobby' ? 0 : me), 0);
