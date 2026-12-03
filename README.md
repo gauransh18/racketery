@@ -34,7 +34,7 @@ Table tennis (`public/shared/tt/`):
 ## Modes
 
 - **1 Player vs CPU**: easy / medium / hard.
-- **2 Players (local)**: two phones, or a phone and the keyboard, or two keyboards.
+- **2 Players (local)**: two phones, or a phone and the keyboard, or two keyboards. **Split screen** (default): each player gets their own half, behind their own racket, in third or first person, with their own timing feedback and hit glow. **One side view** is the classic broadcast camera.
 - **View** (1P and Practice): third person behind your player, or first person from their eyes. In first person you see your racket arm and the screen edge glows gold when the shuttle is in reach. 2P always uses the side view, since both players share one screen.
 - **Practice**: a CPU coach feeds you shots with no score. Every swing is rated *perfect*, *early* or *late* (with milliseconds) on the TV and the phone.
 - Keyboard: P1 `Space` swing (hold `W` smash, `S` soft, `A`/`D` aim). P2 `Enter` (`↑`, `↓`, `←`/`→`). `Esc` back to menu.

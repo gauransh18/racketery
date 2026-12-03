@@ -18,6 +18,7 @@ export function createWorld(canvas) {
   scene.fog = new THREE.Fog(0xf6cfa2, 38, 110);
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 300); // near plane close enough for a first-person racket
+  const camera2 = new THREE.PerspectiveCamera(50, 1, 0.05, 300); // player 2's view in split screen
 
   // Lights: warm late-afternoon sun + sky fill.
   scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x7a9b5a, 1.25));
@@ -85,18 +86,24 @@ export function createWorld(canvas) {
     badminton: { back: 7.2, up: 4.3, shoulder: 0, lookBack: 2.5, lookMax: 2, lookH: 0.9, fpAhead: 9, fpClamp: 0.6, side: [13.5, 7.2], orbit: [15, 6.5], fpEye: 1.62 },
     tabletennis: { back: 2.7, up: 2.3, shoulder: 0.15, lookBack: 0.9, lookMax: 0.5, lookH: 0.8, fpAhead: 4, fpClamp: 0.25, side: [4.6, 2.7], orbit: [6, 3.2], fpEye: 1.55 },
   };
-  const rig = { mode: 'lobby', sport: 'badminton', pos: new THREE.Vector3(0, 7, 16), look: new THREE.Vector3(0, 1, 0), trauma: 0, shakeT: 0, orbit: 0, shakeScale: 1, bobT: 0 };
+  const newRig = () => ({ mode: 'lobby', sport: 'badminton', pos: new THREE.Vector3(0, 7, 16), look: new THREE.Vector3(0, 1, 0), trauma: 0, shakeT: 0, orbit: 0, shakeScale: 1, bobT: 0 });
+  const rig = newRig();
+  const rig2 = newRig(); // split screen: player 2's camera
+  const view = { split: false };
 
   function resize() {
-    const w = innerWidth, h = innerHeight;
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight, false);
   }
   addEventListener('resize', resize);
   resize();
 
-  function updateCamera(dt, focus) {
+  // which: 0 = main camera (or player 1's half), 1 = player 2's half in split screen.
+  function updateCamera(dt, focus, which = 0) {
+    const r = which === 1 ? rig2 : rig, cam = which === 1 ? camera2 : camera;
+    updateRigCamera(r, cam, dt, focus);
+  }
+
+  function updateRigCamera(rig, camera, dt, focus) {
     const tp = new THREE.Vector3(), tl = new THREE.Vector3();
     const C = CAMS[rig.sport] || CAMS.badminton;
     if (rig.mode === 'lobby') {
@@ -125,7 +132,7 @@ export function createWorld(canvas) {
       tp.set(C.side[0], C.side[1], focus.shuttle.z * 0.15);
       tl.set(0, rig.sport === 'tabletennis' ? 0.75 : 0.6, focus.shuttle.z * 0.2);
     }
-    const fov = rig.mode === 'fp' ? 72 : 50;
+    const fov = rig.mode === 'fp' ? 72 : view.split ? 58 : 50; // split halves are narrow: see a bit wider
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     // First person: body stays glued to the head, gaze eases so it isn't nauseating.
     const kPos = 1 - Math.exp(-dt * (rig.mode === 'lobby' ? 1.5 : rig.mode === 'fp' ? 14 : 3));
@@ -208,16 +215,38 @@ export function createWorld(canvas) {
     ringT = 0;
   }
 
+  // One full-screen view, or two side-by-side halves (player 1 left, player 2 right).
+  const _size = new THREE.Vector2();
+  function render() {
+    renderer.getSize(_size);
+    const w = _size.x, h = _size.y;
+    if (!view.split) {
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, w, h);
+      if (camera.aspect !== w / h) { camera.aspect = w / h; camera.updateProjectionMatrix(); }
+      renderer.render(scene, camera);
+      return;
+    }
+    const hw = Math.floor(w / 2);
+    renderer.setScissorTest(true);
+    [[camera, 0], [camera2, hw]].forEach(([cam, x]) => {
+      renderer.setViewport(x, 0, hw, h);
+      renderer.setScissor(x, 0, hw, h);
+      if (cam.aspect !== hw / h) { cam.aspect = hw / h; cam.updateProjectionMatrix(); }
+      renderer.render(scene, cam);
+    });
+  }
+
   return {
-    renderer, scene, camera, rig,
-    render: () => renderer.render(scene, camera),
+    renderer, scene, camera, camera2, rig, rig2, view,
+    render,
     updateCamera, updateShuttleFx, puff, landMark,
     setSport(sport) {
-      rig.sport = sport;
+      rig.sport = rig2.sport = sport;
       courtGroup.visible = sport !== 'tabletennis';
       tableGroup.visible = sport === 'tabletennis';
     },
-    shake: (amount) => { rig.trauma = Math.min(1, rig.trauma + amount); },
+    shake: (amount) => { for (const r of [rig, rig2]) r.trauma = Math.min(1, r.trauma + amount); },
   };
 }
 

@@ -13,7 +13,8 @@ const $ = (id) => document.getElementById(id);
 const COLORS = [0xff6b4a, 0x3fb6ff];
 
 // ---------------- state ----------------
-const cfg = { mode: '1p', level: 'medium', target: 11, view: localStorage.getItem('rk.view') || 'third' };
+const cfg = { mode: '1p', level: 'medium', target: 11, view: localStorage.getItem('rk.view') || 'third', layout: localStorage.getItem('rk.layout') || 'split' };
+const isSplit = () => cfg.mode === '2p' && cfg.layout === 'split'; // 2 players, one screen, each their own half
 cfg.sport = sportOf(localStorage.getItem('rk.sport'));
 // Feel settings are kept per sport: a badminton reach on a ping-pong table would make it trivial.
 const tuneDefaultsFull = () => ({ ...tuneDefaults(cfg.sport), speed: 1, cue: true, shake: true });
@@ -397,6 +398,8 @@ function setSport(sport, fromUser = false) {
 }
 segment('levelSeg', 'level');
 segment('viewSeg', 'view', () => localStorage.setItem('rk.view', cfg.view));
+segment('layoutSeg', 'layout', () => { localStorage.setItem('rk.layout', cfg.layout); refreshLobby(); });
+document.querySelectorAll('#layoutSeg button').forEach((b) => b.classList.toggle('on', b.dataset.layout === cfg.layout));
 document.querySelectorAll('#viewSeg button').forEach((b) => b.classList.toggle('on', b.dataset.view === cfg.view));
 segment('targetSeg', 'target');
 document.querySelectorAll('[data-kb]').forEach((cb) => cb.addEventListener('change', () => {
@@ -427,7 +430,9 @@ function refreshLobby() {
   $('levelField').style.display = cfg.mode === '1p' ? '' : 'none';
   syncOnlineInput();
   if (on) return refreshOnlineLobby();
-  $('viewField').style.display = cfg.mode === '2p' ? 'none' : ''; // 2P shares one screen: side view only
+  // 2P: split screen gives each player their own view; the classic side view has no view choice.
+  $('viewField').style.display = cfg.mode === '2p' && !isSplit() ? 'none' : '';
+  $('layoutField').style.display = cfg.mode === '2p' ? '' : 'none';
   $('targetField').style.display = cfg.mode === 'practice' ? 'none' : '';
   $('startBtn').textContent = cfg.mode === 'practice' ? 'Start practice' : 'Start match';
   let ready = true;
@@ -531,8 +536,11 @@ function beginGame({ practice, target, names }) {
   hitStop = 0;
   Object.assign(stats, { hits: 0, perfect: 0, early: 0, late: 0, missed: 0 });
   renderStats();
-  const fp = cfg.mode !== '2p' && cfg.view === 'first';
-  world.rig.mode = cfg.mode === '2p' ? '2p' : fp ? 'fp' : '1p';
+  const fp = (cfg.mode !== '2p' || isSplit()) && cfg.view === 'first';
+  world.view.split = isSplit();
+  world.rig.mode = cfg.mode === '2p' && !isSplit() ? '2p' : fp ? 'fp' : '1p';
+  world.rig2.mode = isSplit() ? world.rig.mode : 'lobby';
+  $('splitLine').hidden = !isSplit();
   for (const pi of [0, 1]) {
     const s = slotForPlayer(pi);
     setHand(players[pi], s >= 0 ? phones[s].hand : 'R'); // also resets first-person offsets
@@ -540,7 +548,8 @@ function beginGame({ practice, target, names }) {
   }
   $('scoreboard').hidden = practice;
   $('practiceStats').hidden = !practice;
-  shuttle.scale.setScalar(cfg.mode === '2p' ? (isTT() ? 1.5 : 1.7) : cfg.view === 'first' ? 1.4 : 1); // far camera in 2P; tiny-looking in first person
+  // Far side camera in classic 2P; narrower halves in split screen; tiny-looking in first person.
+  shuttle.scale.setScalar(cfg.mode === '2p' && !isSplit() ? (isTT() ? 1.5 : 1.7) : cfg.view === 'first' ? 1.4 : isSplit() ? 1.2 : 1);
   $('lobby').hidden = true;
   $('over').hidden = true;
   $('hud').hidden = false;
@@ -555,6 +564,10 @@ function toLobby() {
   screen = 'lobby';
   match = createMatch(cfg.sport, { target: Number(cfg.target) });
   world.rig.mode = 'lobby';
+  world.rig2.mode = 'lobby';
+  world.view.split = false;
+  $('splitLine').hidden = true;
+  $('fpCue2').className = '';
   setFirstPerson(players[0], false);
   setFirstPerson(players[1], false);
   $('fpCue').className = '';
@@ -652,7 +665,9 @@ const TIMING_TEXT = {
 };
 function showTiming(e) {
   const [label, color] = TIMING_TEXT[e.result] || [e.result, '#fbf6ea'];
-  const el = $('timing');
+  // Split screen: each player's verdict appears under their own half.
+  const el = $('timing' + (isSplit() && e.who === 1 ? '2' : ''));
+  el.classList.toggle('half', isSplit());
   const ms = e.result === 'perfect' || e.result === 'missed' ? '' : `<small>${e.ms > 0 ? '+' : ''}${e.ms} ms</small>`;
   el.innerHTML = `${label}${ms}`;
   el.style.color = color;
@@ -835,7 +850,7 @@ function placePaddle(pi, dt) {
   const hs = mp.hand === 'L' ? -1 : 1;
   const R = RIG[cfg.sport] || RIG.badminton;
   // First person: rest it higher / further out so it sits in view (lower right).
-  const fpMe = world.rig.mode === 'fp' && pi === me;
+  const fpMe = isSplit() ? world.rig.mode === 'fp' : world.rig.mode === 'fp' && pi === me;
   const [rx, ry, rz] = fpMe ? R.fpRest : R.rest;
   const rest = _goal.set(rx * hs, ry, rz);
   // Ball in this player's local frame (players at +z face -z; at -z they're turned around).
@@ -914,12 +929,15 @@ function frame(now) {
   world.updateShuttleFx(dt, sp, match.shuttle.held, screen === 'game' && !match.shuttle.held && sp[1] > (isTT() ? 0.025 : 0.001));
 
   updateCue(now);
-  world.updateCamera(dt, {
-    me: { x: players[me].position.x, z: players[me].position.z, moving: match.players[me].moving },
-    side: me === 0 ? 1 : -1,
+  const focusFor = (pi) => ({
+    me: { x: players[pi].position.x, z: players[pi].position.z, moving: match.players[pi].moving },
+    side: pi === 0 ? 1 : -1,
     shuttle: { x: sp[0], y: sp[1], z: sp[2] },
     shuttleLive: screen === 'game' && !match.shuttle.held && sp[1] > 0.001,
   });
+  // Split screen: player 1 on the left half, player 2 on the right, each behind their own racket.
+  world.updateCamera(dt, focusFor(isSplit() && screen !== 'lobby' ? 0 : me), 0);
+  if (world.view.split) world.updateCamera(dt, focusFor(1), 1);
   world.render();
   requestAnimationFrame(frame);
 }
@@ -951,7 +969,11 @@ function updateCue(now) {
     c.position.x = mp.x; c.position.z = mp.z;
     c.scale.setScalar(match.reachOf(mp) * (hot ? 1 + Math.sin(now / 50) * 0.03 : 1));
     // The ground ring is out of view in first person, so glow the screen edge instead.
-    if (pi === me && world.rig.mode === 'fp') $('fpCue').className = hot ? 'on' : show ? 'near' : '';
+    const cueClass = hot ? 'on' : show ? 'near' : '';
+    if (isSplit() && world.rig.mode === 'fp') {
+      // Each half glows for its own player.
+      $(pi === 0 ? 'fpCue' : 'fpCue2').className = cueClass + ' half';
+    } else if (pi === me && world.rig.mode === 'fp') $('fpCue').className = cueClass;
   }
 }
 
@@ -970,7 +992,7 @@ function syncTuneUI() {
 function applyTune() {
   localStorage.setItem(tuneKey(), JSON.stringify(tune));
   Object.assign(match.tune, simTune());
-  world.rig.shakeScale = tune.shake ? 1 : 0;
+  world.rig.shakeScale = world.rig2.shakeScale = tune.shake ? 1 : 0;
 }
 document.querySelectorAll('[data-tune]').forEach((el) => el.addEventListener('input', () => {
   const k = el.dataset.tune;

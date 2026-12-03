@@ -114,6 +114,18 @@ kbd { background: #3a3a66; border-radius: 5px; padding: 1px 6px; font-size: 12px
 #fpCue.on { opacity: 1; }
 #fpCue.near { opacity: 0.25; transition-duration: 200ms; }
 
+/* split screen: divider, per-half edge glow and timing text */
+#splitLine { position: absolute; top: 0; bottom: 0; left: 50%; width: 4px; transform: translateX(-50%); background: rgba(27,27,47,0.85); }
+#fpCue.half { right: 50%; }
+#fpCue2 { position: absolute; inset: 0 0 0 50%; box-shadow: inset 0 0 90px 18px rgba(255, 207, 63, 0.75); opacity: 0; transition: opacity 90ms ease-out; }
+#fpCue2.on { opacity: 1; }
+#fpCue2.near { opacity: 0.25; transition-duration: 200ms; }
+#timing.half { left: 25%; }
+#timing2 { position: absolute; bottom: 82px; left: 75%; transform: translateX(-50%); font-size: 30px; font-weight: 900; opacity: 0; white-space: nowrap;
+  text-shadow: 0 4px 0 rgba(27,27,47,0.45); }
+#timing2.show { animation: timingPop 900ms cubic-bezier(.2,1.5,.4,1) forwards; }
+#timing2 small { font-size: 16px; font-weight: 700; opacity: 0.85; margin-left: 8px; }
+
 /* timing feedback */
 #timing { position: absolute; bottom: 82px; left: 50%; transform: translateX(-50%); font-size: 30px; font-weight: 900; opacity: 0; white-space: nowrap;
   text-shadow: 0 4px 0 rgba(27,27,47,0.45); }
