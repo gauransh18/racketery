@@ -138,6 +138,36 @@ for (const hand of ['R', 'L']) {
   check(r, 'leaving a straight ball should get you bowled at some point');
 }
 
+// 6b. Horizontal bat (pull/cut plane): rotating about the vertical at the same rate as a straight
+// drive must send the ball off just as hard (footwork must not soak up the bat's speed).
+{
+  const Z = [0, 0, 1];
+  const flat = ({ rate = 18 } = {}) => (t, crossT) => {
+    const ang = clamp((t - crossT) * rate, -1.6, 1.6);
+    const moving = ang > -1.6 && ang < 1.6;
+    return { q: normalize(mul(qAxis(Y, ang), qAxis(Z, Math.PI / 2))), w: moving ? [rate, 0, 0].map((_, i) => [0, 0, 0][i]) : [0, 0, 0], wv: moving ? rate : 0 };
+  };
+  // Body-frame angular velocity of q = Ry(a) * Rz(pi/2) is Rz(-pi/2) * (0, rate, 0) = (rate, 0, 0)... computed below.
+  const pose = (rate) => (t, crossT) => {
+    const s = flat({ rate })(t, crossT);
+    const wb = [Math.sin(Math.PI / 2) * s.wv, Math.cos(Math.PI / 2) * s.wv, 0]; // conj(Rz(pi/2)) * (0, w, 0)
+    return { q: s.q, w: wb };
+  };
+  let flatHits = 0, flatSpeed = 0, driveSpeed = 0, driveHits = 0, both = 0;
+  for (let seed = 1; seed <= 24; seed++) {
+    const a = oneBall({ seed, poseFn: pose(18) });
+    const b = oneBall({ seed, poseFn: straightSwing({ rate: 18 }) });
+    const am = a.contact && a.contact.zone === 'middle', bm = b.contact && b.contact.zone === 'middle';
+    if (am) flatHits++;
+    if (bm) driveHits++;
+    if (am && bm) { both++; flatSpeed += a.contact.speed; driveSpeed += b.contact.speed; }
+  }
+  flatSpeed /= both || 1; driveSpeed /= both || 1;
+  console.log(`horizontal bat: middled ${flatHits}/24 (straight ${driveHits}/24); exit speed ${flatSpeed.toFixed(1)} vs ${driveSpeed.toFixed(1)} m/s`);
+  check(flatHits >= 14, 'a horizontal bat timed right should middle most balls');
+  check(both >= 8 && flatSpeed > driveSpeed * 0.7, 'horizontal swing should hit about as hard as a straight one');
+}
+
 // 7. Fielding outcomes from a given hit.
 {
   const m = new CricketMatch({ seed: 2, mode: 'overs' }); m.start();

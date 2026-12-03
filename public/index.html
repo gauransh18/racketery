@@ -153,6 +153,8 @@
   <!-- Feel / tuning panel (T toggles) -->
   <aside id="tune" hidden>
     <header><b>Feel settings</b><button id="tuneClose" class="x" type="button" aria-label="Close">×</button></header>
+    <label data-only="cricket">Screen lag <output data-out="lag"></output><input type="range" data-tune="lag" min="0" max="0.15" step="0.005"></label>
+    <p class="hint" data-only="cricket">How late this screen shows the ball. A TV adds 30–100 ms. If good-looking swings come out late, raise it; if early, lower it.</p>
     <label>Game speed <output data-out="speed"></output><input type="range" data-tune="speed" min="0.6" max="1.2" step="0.05"></label>
     <p class="hint">Slower gives more time to read the shuttle. Good for learning.</p>
     <label>Early window <output data-out="early"></output><input type="range" data-tune="early" min="0.08" max="0.4" step="0.01"></label>

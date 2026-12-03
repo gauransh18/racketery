@@ -67,6 +67,7 @@ const isCricket = () => cfg.sport === 'cricket';
 const crHist = [new PoseHistory(), new PoseHistory()];   // per phone slot: timestamped bat poses
 const crKb = { at: -9, aim: 0, loft: 0, block: false };   // keyboard batting swing
 let crEpoch = 0;                                          // host ms at sim time 0 (cricket)
+const crLag = () => (Number.isFinite(tune.lag) ? tune.lag : 0.04);
 // The flying object: a shuttlecock or a ball, depending on the sport.
 // Everything about how a sport looks and sounds on the big screen, in one table.
 //   ball: model; hit: sound; ring: landing-mark size; scale2p: ball scale in the far side view;
@@ -212,6 +213,7 @@ function onNet(m) {
         q: phones[m.slot]?.q || new THREE.Quaternion(), w: phones[m.slot]?.w || new THREE.Vector3(), at: 0,
       };
       sfx.click();
+      crHist[m.slot] = new PoseHistory(); // a reloaded phone page restarts its clock
       routeSent = { slot: -1, on: null }; // a (re)joined phone starts without our routing hint
       refreshLobby();
       pushStatus();
@@ -382,7 +384,8 @@ function onPhone(slot, msg) {
       ph.at = performance.now();
       live[slot].oriCount = (live[slot].oriCount || 0) + 1;
       // Cricket judges contact from these poses, placed on the host clock by the phone's own timestamp.
-      if (msg.ts != null) crHist[slot].add(msg.q, msg.w || [0, 0, 0], msg.ts, ph.at, Math.min(150, (live[slot].rtt || 0) / 2));
+      // (An older phone page sends no ts: then arrival time is used, slightly less precise.)
+      crHist[slot].add(msg.q, msg.w || [0, 0, 0], msg.ts ?? null, ph.at, Math.min(150, (live[slot].rtt || 0) / 2));
       break;
     case 'pong':
       live[slot].rtt = Math.round(performance.now() - msg.ts);
@@ -1040,7 +1043,8 @@ function crSource(pi) {
 // straight-bat swing (Space), aimed with A/D, lofted with W, a defensive push with S.
 function crPoseAt(simT) {
   const src = crSource(match.batter);
-  if (src.kind === 'phone') return crHist[src.slot].at(crEpoch + simT * 1000);
+  // The player swings at what they *see*, which reaches them `lag` after the frame is drawn.
+  if (src.kind === 'phone') return crHist[src.slot].at(crEpoch + simT * 1000 + crLag() * 1000);
   if (src.kind === 'keyboard') return kbPose(simT);
   return null;
 }
@@ -1071,7 +1075,7 @@ function cricketKey(e) {
   if (crSource(match.batter).kind !== 'keyboard') return;
   e.preventDefault();
   const k = (a, b) => keys.has(a) || keys.has(b);
-  Object.assign(crKb, { at: match.t, aim: (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0), loft: k('KeyW', 'ArrowUp'), block: k('KeyS', 'ArrowDown') });
+  Object.assign(crKb, { at: match.t - crLag(), aim: (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0), loft: k('KeyW', 'ArrowUp'), block: k('KeyS', 'ArrowDown') });
   sfx.whoosh();
 }
 
@@ -1214,7 +1218,7 @@ function cricketFrame(now, dt) {
     // Sim time <-> host clock, so the phone's timestamped poses line up with the ball.
     crEpoch = now - (match.t + match.acc + dt) * 1000;
     const src = crSource(match.batter);
-    match.hold = src.kind === 'phone' ? crHist[src.slot].holdMs() / 1000 : 0.01;
+    match.hold = src.kind === 'phone' ? crHist[src.slot].holdMs() / 1000 + crLag() : 0.01;
     cricketEvents(match.update(dt));
   }
   const pose = screen === 'lobby' ? null : crPoseAt(match.t);
@@ -1258,9 +1262,14 @@ function updateCue(now) {
 
 // ---------------- feel settings ----------------
 const FMT = { speed: (v) => `${(+v).toFixed(2)}×`, early: (v) => `${Math.round(v * 1000)} ms`, late: (v) => `${Math.round(v * 1000)} ms`,
-  reach: (v) => `${(+v).toFixed(2)} m`, perfect: (v) => `±${Math.round(v * 1000)} ms` };
+  reach: (v) => `${(+v).toFixed(2)} m`, perfect: (v) => `±${Math.round(v * 1000)} ms`, lag: (v) => `${Math.round(v * 1000)} ms` };
 const SIM_KEYS = ['speed', 'early', 'late', 'reach', 'perfect'];
 function syncTuneUI() {
+  // Cricket has no swing windows or reach: only screen lag and shake apply.
+  document.querySelectorAll('#tune label, #tune .hint').forEach((el) => {
+    const k = el.querySelector('[data-tune]')?.dataset.tune;
+    el.hidden = el.dataset.only === 'cricket' ? !isCricket() : isCricket() && k !== 'shake';
+  });
   document.querySelectorAll('[data-tune]').forEach((el) => {
     const k = el.dataset.tune;
     el.disabled = isOnline() && SIM_KEYS.includes(k); // both players must play by the same rules online

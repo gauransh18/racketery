@@ -117,7 +117,7 @@ export class CricketMatch {
   static SPORT = 'cricket';
   static TARGETS = [1, 2, 5];       // overs
   static DEFAULT_TARGET = 2;
-  static TUNE = { early: 0.2, late: 0.12, reach: 1, perfect: 0.06 }; // only for the shared settings panel
+  static TUNE = { lag: 0.04 };       // screen settings panel: display lag (s) between the sim and your eyes
 
   constructor(opts = {}) {
     this.sport = 'cricket';
@@ -228,14 +228,16 @@ export class CricketMatch {
   // (along the bat's *measured* angle) meets the ball's height, and most of the way to its line.
   // A vertical bat brings the hands up; a horizontal pull keeps them at ball height. Sideways is
   // only partly assisted, so a badly angled bat can still edge or miss. Deterministic in time.
-  handsAt(t) {
+  // poseT: which moment's bat angle to use (defaults to t). The bat's own speed at contact must
+  // come from the phone alone, so the hands' velocity is taken with the angle held fixed.
+  handsAt(t, poseT = t) {
     const P = this.plan;
     if (!P || !P.cross || this.releaseT == null || this.phase === 'ready' || this.phase === 'runup') return HANDS_REST.slice();
     const k = clamp((t - this.releaseT) / Math.max(0.2, P.cross.t * 0.75), 0, 1);
     const e = k * k * (3 - 2 * k);
     const c = P.cross.p;
     const fwd = P.length === 'yorker' || P.length === 'full' ? -0.3 : P.length === 'short' || P.length === 'bouncer' ? 0.3 : 0;
-    const pose = this.poseAt(t);
+    const pose = this.poseAt(poseT);
     const sweet = pose ? rotate(pose.q, [0, SWEET_Y, 0]) : [0, SWEET_Y, 0];
     const goal = [
       clamp(HANDS_REST[0] + (c[0] - sweet[0] - HANDS_REST[0]) * ASSIST_X, -0.6, 0.6),
@@ -309,7 +311,7 @@ export class CricketMatch {
     const R = (u) => rotate(P.q, u);
     const contact = v3.add(P.hands, R([x, y, 0]));
     const wWorld = R(P.w);
-    const handsV = v3.scale(v3.sub(this.handsAt(tc + 0.005), this.handsAt(tc - 0.005)), 100);
+    const handsV = v3.scale(v3.sub(this.handsAt(tc + 0.005, tc), this.handsAt(tc - 0.005, tc)), 100);
     const vBat = v3.add(v3.cross(wWorld, v3.sub(contact, P.hands)), handsV);
     const vRel = v3.sub(b.v, vBat);
     const nFace = R([0, 0, -1]);                                  // outward from the face
