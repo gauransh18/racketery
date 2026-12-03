@@ -158,3 +158,7 @@ Both screens and phones must reach the same server.
 - **Host from your computer (free):** `npm run online`. It opens a Cloudflare quick tunnel (`brew install cloudflared` once), starts the server with that public address, and keeps the Mac awake. The lobby and QR code use the public address, so phones get a real certificate (no warning) and your friend sees which address to open. The address changes every run; quick tunnels have no uptime guarantee, fine for friendly games. Tested with a bot friend on this same machine going out through the tunnel: ~21 ms round trip, both screens agreed on every point. A real remote friend adds their own internet delay, which lag compensation covers.
 - **Cloud host** with long-lived WebSockets (Fly.io, Render, Railway; not serverless): `npm start` with `PORT` from the host, `NO_HTTPS=1` and `PUBLIC_URL` set to the app's https address.
 
+
+## License
+
+MIT. See [LICENSE](LICENSE).
