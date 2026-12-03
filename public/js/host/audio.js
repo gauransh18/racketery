@@ -75,4 +75,23 @@ export const sfx = {
   serveReady() { tone(660, 0.1, 0.12, 'sine'); },
   win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.35, 0.25, 'triangle', null, i * 0.12)); },
   click() { tone(1100, 0.04, 0.08, 'square'); },
+  // Cricket: willow "tock" (deep and round off the middle, thin click off an edge).
+  bat(power = 0.5, zone = 'middle') {
+    if (zone === 'middle') {
+      tone(620 + power * 220, 0.09, 0.45 + power * 0.3, 'triangle', 380);
+      noise(0.05, 1800, 1.4, 0.45 + power * 0.4);
+      noise(0.12, 260, 0.8, 0.35, 'lowpass');
+    } else {
+      tone(1700, 0.04, 0.3, 'square', 1100);
+      noise(0.03, 5200, 2.5, 0.35);
+    }
+  },
+  stumps() {
+    noise(0.3, 1600, 0.7, 0.7);
+    [0, 0.05, 0.11].forEach((d) => tone(420 + d * 900, 0.08, 0.25, 'triangle', 260, d));
+  },
+  cheer(big = false) {
+    noise(big ? 1.4 : 0.9, 1100, 0.35, big ? 0.55 : 0.4);
+    noise(big ? 1.2 : 0.7, 2400, 0.5, 0.25);
+  },
 };

@@ -155,7 +155,10 @@ export function createWorld(canvas) {
     rig.look.lerp(tl, kLook);
     // High clears / lobs: tilt up just enough to keep the shuttle in frame. Applied to the actual
     // camera every frame (no smoothing lag); the normal ease brings it back down as it falls.
-    if (focus.shuttleLive && rig.mode !== 'lobby') keepInView(rig.pos, rig.look, focus.shuttle, fov, camera.aspect);
+    // Only for a ball in front of the camera: one that got past the player (rolling away behind)
+    // must not swing the view round backwards.
+    const ahead = rig.mode === '2p' || focus.side * (focus.shuttle.z - rig.pos.z) < -0.5;
+    if (focus.shuttleLive && rig.mode !== 'lobby' && ahead) keepInView(rig.pos, rig.look, focus.shuttle, fov, camera.aspect);
     camera.position.copy(rig.pos);
     // Smooth trauma shake (sin-based, not per-frame random). Gentler in first person.
     rig.trauma = Math.max(0, rig.trauma - dt * 1.6);
@@ -536,7 +539,7 @@ function buildScenery(scene) {
   const blossom = mat(0xf7a6b4);
   const rockMat = mat(0xb9b2a6);
 
-  const okSpot = (x, z) => Math.abs(x) > 9 || Math.abs(z) > 12;
+  const okSpot = (x, z) => Math.abs(x) > 11 || Math.abs(z) > 25; // clear of every court and the tennis camera
   // Trees
   for (let i = 0; i < 70; i++) {
     const a = rnd() * Math.PI * 2, r = 14 + rnd() * 34;

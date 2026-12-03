@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node test/sim.test.mjs && node test/motion.test.mjs && node test/tt.test.mjs && node test/court.test.mjs && node test/squash.test.mjs",
+    "test": "node test/sim.test.mjs && node test/motion.test.mjs && node test/tt.test.mjs && node test/court.test.mjs && node test/squash.test.mjs && node test/cricket.test.mjs",
     "start": "node server/index.js",
     "test:online": "node test/online.test.mjs && node test/online-rematch.test.mjs",
     "online": "node scripts/online.mjs",

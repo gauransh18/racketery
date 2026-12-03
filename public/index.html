@@ -19,6 +19,11 @@
       <div class="to" id="toLabel">to 11</div>
       <div class="side p1"><span class="pts" id="s1">0</span><span class="sv" id="sv1">●</span><span class="nm" id="n1">P2</span></div>
     </div>
+    <div id="crHud" hidden>
+      <div class="cr-main"><span id="crName">P1</span><b id="crScore">0/0</b><span id="crOvers">Ov 0.0</span></div>
+      <div class="cr-sub"><span id="crLog"></span><span id="crSpeed"></span></div>
+      <div id="crNeed" hidden></div>
+    </div>
     <div id="callout"></div>
     <div id="timing"></div>
     <div id="practiceStats" hidden></div>
@@ -34,7 +39,7 @@
   <section id="lobby" class="overlay">
     <div class="card">
       <h1 class="logo">RACKET<span>ERY</span></h1>
-      <p class="tag">Low-poly badminton and table tennis. Your phone is the racket.</p>
+      <p class="tag">Low-poly racket sports and cricket. Your phone is the racket, paddle or bat.</p>
 
       <div class="cols">
         <div class="join">
@@ -52,6 +57,7 @@
               <button data-sport="tennis">Tennis</button>
               <button data-sport="pickleball">Pickleball</button>
               <button data-sport="squash">Squash</button>
+              <button data-sport="cricket">Cricket</button>
             </div>
           </div>
           <div class="field">
@@ -99,6 +105,13 @@
               <button data-level="hard">Hard</button>
             </div>
           </div>
+          <div class="field" id="formatField" style="display:none">
+            <div class="lbl">Format</div>
+            <div class="seg" id="formatSeg">
+              <button data-format="overs" class="on">Bat your overs</button>
+              <button data-format="chase">Chase a target</button>
+            </div>
+          </div>
           <div class="field" id="targetField">
             <div class="lbl">Game to</div>
             <div class="seg" id="targetSeg">
@@ -130,6 +143,7 @@
           <li>Tap Connect and allow motion access. Lock the phone in portrait.</li>
           <li>Face the screen, hold it like a racket handle (screen toward you) and tap <i>Calibrate</i>. Tilt always comes from real gravity, so only the direction you face matters. Watch the racket on screen copy your phone.</li>
         </ol>
+        <p><b>Cricket</b>: hold the phone like the bat handle, top up. The back of the phone is the bat's face (pale willow); the screen side is the back of the bat (dark, with the sticker). Keyboard: <kbd>Space</kbd> swing, <kbd>A</kbd>/<kbd>D</kbd> aim, <kbd>W</kbd> loft, <kbd>S</kbd> block.</p>
         <p><b>Practice</b> mode has a CPU partner feeding you shots with no score, and shows whether each swing was early, late or perfect. Press <kbd>T</kbd> any time for feel settings.</p>
         <p><b>Keyboard</b>: P1 swings with <kbd>Space</kbd> (hold <kbd>W</kbd> smash, <kbd>S</kbd> soft, <kbd>A</kbd>/<kbd>D</kbd> aim). P2 swings with <kbd>Enter</kbd> (<kbd>↑</kbd> smash, <kbd>↓</kbd> soft, <kbd>←</kbd>/<kbd>→</kbd> aim). <kbd>Esc</kbd> returns to this menu.</p>
       </details>

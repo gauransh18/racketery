@@ -8,12 +8,14 @@ import { createWorld } from './world.js';
 import { makePlayer, makeShuttle, makeBall, setHand, setFirstPerson, setEquipment, headInWrist } from './models.js';
 import { sfx, unlockAudio } from './audio.js';
 import { OnlineClient } from '/shared/netclient.js';
+import { PoseHistory } from '/shared/cricket/pose.js';
+import { createCricketView } from './cricket.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = [0xff6b4a, 0x3fb6ff];
 
 // ---------------- state ----------------
-const cfg = { mode: '1p', level: 'medium', target: 11, view: localStorage.getItem('rk.view') || 'third', layout: localStorage.getItem('rk.layout') || 'split' };
+const cfg = { mode: '1p', level: 'medium', target: 11, view: localStorage.getItem('rk.view') || 'third', layout: localStorage.getItem('rk.layout') || 'split', format: localStorage.getItem('rk.crFormat') || 'overs' };
 const isSplit = () => cfg.mode === '2p' && cfg.layout === 'split'; // 2 players, one screen, each their own half
 cfg.sport = sportOf(localStorage.getItem('rk.sport'));
 // Feel settings are kept per sport: a badminton reach on a ping-pong table would make it trivial.
@@ -59,6 +61,12 @@ const players = COLORS.map((c, i) => {
   world.scene.add(p);
   return p;
 });
+// Cricket has its own scene (a whole ground), bat and cameras; see cricket.js.
+const cricket = createCricketView(world.renderer, world.scene.background);
+const isCricket = () => cfg.sport === 'cricket';
+const crHist = [new PoseHistory(), new PoseHistory()];   // per phone slot: timestamped bat poses
+const crKb = { at: -9, aim: 0, loft: 0, block: false };   // keyboard batting swing
+let crEpoch = 0;                                          // host ms at sim time 0 (cricket)
 // The flying object: a shuttlecock or a ball, depending on the sport.
 // Everything about how a sport looks and sounds on the big screen, in one table.
 //   ball: model; hit: sound; ring: landing-mark size; scale2p: ball scale in the far side view;
@@ -82,8 +90,12 @@ function applySport() {
   world.setSport(cfg.sport);
   players.forEach((p, i) => {
     setEquipment(p, cfg.sport);
-    p.rotation.y = match.facing(i) > 0 ? 0 : Math.PI; // squash: both face the front wall
+    p.rotation.y = !match.facing || match.facing(i) > 0 ? 0 : Math.PI; // squash: both face the front wall
   });
+  document.querySelector('#modeSeg [data-mode="online"]').hidden = isCricket(); // cricket is local only
+  document.body.classList.toggle('cricket', isCricket());
+  if (isCricket() && cfg.mode === 'online') document.querySelector('#modeSeg [data-mode="1p"]').click();
+  modeLabels();
   for (const v of Object.values(VIEW)) v.ball.visible = false;
   shuttle = view().ball;
   document.querySelectorAll('#sportSeg button').forEach((b) => b.classList.toggle('on', b.dataset.sport === cfg.sport));
@@ -95,8 +107,16 @@ function buildTargetSeg() {
   const opts = targetsOf(cfg.sport);
   if (!opts.includes(Number(cfg.target))) cfg.target = defaultTarget(cfg.sport);
   const seg = $('targetSeg');
-  seg.innerHTML = opts.map((t) => `<button data-target="${t}" class="${t === Number(cfg.target) ? 'on' : ''}">${t}${cfg.sport === 'tennis' ? (t === 1 ? ' game' : ' games') : ''}</button>`).join('');
-  document.querySelector('#targetField .lbl').textContent = cfg.sport === 'tennis' ? 'Set to' : 'Game to';
+  const unit = cfg.sport === 'tennis' ? ['game', 'games'] : isCricket() ? ['over', 'overs'] : null;
+  seg.innerHTML = opts.map((t) => `<button data-target="${t}" class="${t === Number(cfg.target) ? 'on' : ''}">${t}${unit ? ' ' + unit[t === 1 ? 0 : 1] : ''}</button>`).join('');
+  document.querySelector('#targetField .lbl').textContent = cfg.sport === 'tennis' ? 'Set to' : isCricket() ? 'Innings' : 'Game to';
+}
+// Mode names read differently for batting.
+function modeLabels() {
+  const L = isCricket() ? { '1p': '1 Player vs bowler', '2p': '2 Players (take turns)', practice: 'Nets' }
+    : { '1p': '1 Player vs CPU', '2p': '2 Players', practice: 'Practice' };
+  for (const [k, v] of Object.entries(L)) document.querySelector(`#modeSeg [data-mode="${k}"]`).textContent = v;
+  document.querySelector('#levelField .lbl').textContent = isCricket() ? 'Bowler' : 'CPU level';
 }
 const racketQ = [new THREE.Quaternion(), new THREE.Quaternion()];
 
@@ -361,6 +381,8 @@ function onPhone(slot, msg) {
       if (msg.w) ph.w.set(msg.w[0], msg.w[1], msg.w[2]); else ph.w.set(0, 0, 0);
       ph.at = performance.now();
       live[slot].oriCount = (live[slot].oriCount || 0) + 1;
+      // Cricket judges contact from these poses, placed on the host clock by the phone's own timestamp.
+      if (msg.ts != null) crHist[slot].add(msg.q, msg.w || [0, 0, 0], msg.ts, ph.at, Math.min(150, (live[slot].rtt || 0) / 2));
       break;
     case 'pong':
       live[slot].rtt = Math.round(performance.now() - msg.ts);
@@ -374,6 +396,7 @@ function onPhone(slot, msg) {
       break; // orientation stays absolute (gravity-true); only the phone's yaw reference changed
     case 'swing':
       if (pi < 0 || screen !== 'game' || paused) break;
+      if (isCricket()) { sfx.whoosh(); break; } // the bat's pose decides everything; no swing events
       live[slot].power = msg.power;
       live[slot].aim = aimFromQuat(msg.q);
       live[slot].swingAt = performance.now();
@@ -422,8 +445,11 @@ function setSport(sport, fromUser = false) {
   applySport();
   syncTuneUI();
   applyTune();
+  if (screen === 'lobby') { cricket.setMode('lobby'); refreshLobby(); }
 }
 segment('levelSeg', 'level');
+segment('formatSeg', 'format', () => localStorage.setItem('rk.crFormat', cfg.format));
+document.querySelectorAll('#formatSeg button').forEach((b) => b.classList.toggle('on', b.dataset.format === cfg.format));
 segment('viewSeg', 'view', () => localStorage.setItem('rk.view', cfg.view));
 segment('layoutSeg', 'layout', () => { localStorage.setItem('rk.layout', cfg.layout); refreshLobby(); });
 document.querySelectorAll('#layoutSeg button').forEach((b) => b.classList.toggle('on', b.dataset.layout === cfg.layout));
@@ -438,6 +464,11 @@ function inputLabel(pi) {
   const s = slotForPlayer(pi);
   if (s >= 0) return { text: `${phones[s].name} · phone${phones[s].hand === 'L' ? ' (left hand)' : ''} · ${isDirect(s) ? 'direct link' : 'via server'}`, ok: true };
   if (keyboard[isOnline() ? 0 : pi]) return { text: 'Keyboard', ok: true };
+  if (isCricket()) {
+    if (cfg.mode !== '2p' && pi === 1) return { text: `Bowler (CPU, ${cfg.mode === 'practice' ? 'nets' : cfg.level})`, ok: true };
+    const s0 = slotForPlayer(0);
+    if (cfg.mode === '2p' && pi === 1 && (s0 >= 0 || keyboard[0])) return { text: `Shares P1's ${s0 >= 0 ? 'phone' : 'keyboard'} (pass it over at the innings break)`, ok: true };
+  }
   if (cfg.mode === 'practice' && pi === 1) return { text: 'Practice partner (CPU)', ok: true };
   if (cfg.mode === '1p' && pi === 1) return { text: `CPU (${cfg.level})`, ok: true };
   const known = phones.find((p, s) => p && !p.connected && playerForSlot(s) === pi);
@@ -458,10 +489,12 @@ function refreshLobby() {
   syncOnlineInput();
   if (on) return refreshOnlineLobby();
   // 2P: split screen gives each player their own view; the classic side view has no view choice.
-  $('viewField').style.display = cfg.mode === '2p' && !isSplit() ? 'none' : '';
-  $('layoutField').style.display = cfg.mode === '2p' ? '' : 'none';
+  $('viewField').style.display = cfg.mode === '2p' && !isSplit() && !isCricket() ? 'none' : '';
+  $('layoutField').style.display = cfg.mode === '2p' && !isCricket() ? '' : 'none';
   $('targetField').style.display = cfg.mode === 'practice' ? 'none' : '';
-  $('startBtn').textContent = cfg.mode === 'practice' ? 'Start practice' : 'Start match';
+  $('formatField').style.display = isCricket() && cfg.mode === '1p' ? '' : 'none';
+  if (isCricket()) $('levelField').style.display = cfg.mode === 'practice' ? 'none' : '';
+  $('startBtn').textContent = cfg.mode === 'practice' ? (isCricket() ? 'Start nets' : 'Start practice') : isCricket() ? 'Start innings' : 'Start match';
   let ready = true;
   for (const pi of [0, 1]) {
     const li = document.querySelector(`#slots li[data-slot="${pi}"]`);
@@ -541,6 +574,7 @@ function playerKind(pi) {
 function startMatch() {
   if (screen === 'lobby' && $('startBtn').disabled) return;
   unlockAudio();
+  if (isCricket()) return startCricket();
   const practice = cfg.mode === 'practice';
   match = createMatch(cfg.sport, { target: Number(cfg.target), practice, tune: simTune() });
   Object.assign(stats, { hits: 0, perfect: 0, early: 0, late: 0, missed: 0 });
@@ -591,6 +625,9 @@ function beginGame({ practice, target, names }) {
 function toLobby() {
   screen = 'lobby';
   match = createMatch(cfg.sport, { target: Number(cfg.target) });
+  cricket.setMode('lobby');
+  $('crHud').hidden = true;
+  $('scoreboard').hidden = false;
   world.rig.mode = 'lobby';
   world.rig2.mode = 'lobby';
   world.view.split = false;
@@ -612,6 +649,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys.add(e.code);
   if (screen !== 'game') return;
+  if (isCricket()) return cricketKey(e);
   const bind = [
     { swing: 'Space', smash: 'KeyW', soft: 'KeyS', left: 'KeyA', right: 'KeyD' },
     { swing: 'Enter', smash: 'ArrowUp', soft: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' },
@@ -662,7 +700,8 @@ function pushStatus() {
     if (!phones[s] || !phones[s].connected) continue;
     const pi = playerForSlot(s);
     let text;
-    if (pi < 0) text = 'Spectating. 1-player mode uses the first phone.';
+    if (isCricket()) text = cricketStatus(s);
+    else if (pi < 0) text = 'Spectating. 1-player mode uses the first phone.';
     else if (screen === 'lobby') text = 'Hold like a racket, screen facing you, tap Calibrate. Waiting for start…';
     else if (screen === 'over') text = match.winner === pi ? 'You win! Tap Start / Next for a rematch.' : 'Good game! Tap Start / Next for a rematch.';
     else if (match.practice) text = 'Practice: swing when the shuttle reaches you. Feedback shows here and on screen.';
@@ -811,6 +850,13 @@ function checkPause() {
     return;
   }
   if (screen !== 'game') { paused = false; return; }
+  if (isCricket()) {
+    const src = crSource(match.batter);
+    paused = src.kind === 'phone-lost';
+    $('pauseBanner').hidden = !paused;
+    if (paused) $('pauseBanner').textContent = `${match.names[match.batter]}'s phone disconnected — reconnecting…`;
+    return;
+  }
   const missing = [0, 1].filter((pi) => match.players[pi].kind === 'phone' && slotForPlayer(pi) < 0);
   paused = missing.length > 0;
   $('pauseBanner').hidden = !paused;
@@ -915,6 +961,7 @@ function placePaddle(pi, dt) {
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  if (isCricket()) { cricketFrame(now, dt); requestAnimationFrame(frame); return; }
 
   checkPause();
   if (inOnlineGame()) {
@@ -974,6 +1021,207 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// ---------------- cricket ----------------
+// The batter's input: their own phone, else (taking turns with one device) P1's phone/keyboard.
+let crInputs = ['keyboard', 'keyboard'];
+function crSource(pi) {
+  const s = slotForPlayer(pi);
+  if (s >= 0) return { kind: 'phone', slot: s };
+  if (keyboard[pi]) return { kind: 'keyboard' };
+  if (pi === 1 && cfg.mode === '2p') {
+    const s0 = slotForPlayer(0);
+    if (s0 >= 0) return { kind: 'phone', slot: s0 };
+    if (keyboard[0]) return { kind: 'keyboard' };
+  }
+  return { kind: crInputs[pi] === 'phone' ? 'phone-lost' : 'keyboard' };
+}
+
+// Bat pose at a sim time. Phone: the measured history on the host clock. Keyboard: a scripted
+// straight-bat swing (Space), aimed with A/D, lofted with W, a defensive push with S.
+function crPoseAt(simT) {
+  const src = crSource(match.batter);
+  if (src.kind === 'phone') return crHist[src.slot].at(crEpoch + simT * 1000);
+  if (src.kind === 'keyboard') return kbPose(simT);
+  return null;
+}
+const qAxis = (ax, a) => { const s = Math.sin(a / 2); return [ax[0] * s, ax[1] * s, ax[2] * s, Math.cos(a / 2)]; };
+const qMul = (a, b) => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+];
+function kbPose(t) {
+  // Stance with a small backlift; the backlift rises as the bowler lets go.
+  const rel = match.releaseT != null && match.phase !== 'ready' && match.phase !== 'runup' ? match.releaseT : null;
+  const lift = (u) => (rel == null ? -0.25 : -0.25 - 0.75 * Math.min(1, Math.max(0, (u - rel) / 0.35)));
+  let ang = lift(t), rate = 0;
+  const since = t - crKb.at;
+  if (rel != null && crKb.at >= rel - 0.5 && since >= 0) {
+    const r = crKb.block ? 5 : 18, start = lift(crKb.at), end = crKb.block ? 0.12 : 1.7;
+    ang = Math.min(end, start + since * r);
+    rate = ang < end ? r : 0;
+  }
+  const yaw = -crKb.aim * 0.5;
+  const q = qMul(qAxis([0, 1, 0], yaw), qAxis([1, 0, 0], ang + (crKb.loft ? 0.3 : 0)));
+  return { q, w: [rate, 0, 0] };
+}
+function cricketKey(e) {
+  if (e.code !== 'Space' && e.code !== 'Enter') return;
+  if (crSource(match.batter).kind !== 'keyboard') return;
+  e.preventDefault();
+  const k = (a, b) => keys.has(a) || keys.has(b);
+  Object.assign(crKb, { at: match.t, aim: (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0), loft: k('KeyW', 'ArrowUp'), block: k('KeyS', 'ArrowDown') });
+  sfx.whoosh();
+}
+
+function startCricket() {
+  const mode = cfg.mode === 'practice' ? 'nets' : cfg.mode === '2p' ? 'turns' : cfg.format === 'chase' ? 'chase' : 'overs';
+  const names = [playerName(0), cfg.mode === '2p' ? playerName(1) : 'Bowler'];
+  crInputs = [0, 1].map((pi) => (crSource(pi).kind === 'phone' ? 'phone' : 'keyboard'));
+  const hands = [0, 1].map((pi) => { const src = crSource(pi); return src.kind === 'phone' ? phones[src.slot].hand || 'R' : 'R'; });
+  match = createMatch('cricket', { target: Number(cfg.target), mode, level: cfg.level, hands, names, poseAt: crPoseAt, seed: (Math.random() * 2 ** 31) | 0 });
+  match.start();
+  Object.assign(crKb, { at: -9, aim: 0, loft: false, block: false });
+  screen = 'game';
+  lastPhase = null;
+  cricket.setMode('bat', cfg.view === 'first');
+  cricket.resetStumps();
+  $('lobby').hidden = true; $('over').hidden = true; $('hud').hidden = false;
+  $('scoreboard').hidden = true; $('practiceStats').hidden = true; $('splitLine').hidden = true;
+  $('crHud').hidden = false;
+  crLast = { speed: null };
+  renderCrHud();
+  hint(crSource(0).kind === 'keyboard' ? 'Space: swing · A/D: aim · W: loft · S: block' : 'Back of the phone = bat face. Watch the ball onto the bat.');
+  pushStatus();
+}
+
+let crLast = { speed: null };
+function renderCrHud() {
+  const h = match.hud();
+  $('crName').textContent = h.batter;
+  $('crScore').textContent = h.score;
+  $('crOvers').textContent = h.overs;
+  $('crNeed').textContent = h.need || '';
+  $('crNeed').hidden = !h.need;
+  $('crLog').innerHTML = h.log.map((r) => `<span class="${r === 'W' ? 'w' : r === '4' || r === '6' ? 'b' : r === '0' ? 'z' : ''}">${r === '0' ? '•' : r}</span>`).join('');
+  $('crSpeed').textContent = crLast.speed ? `${crLast.speed} km/h` : '';
+}
+
+const CR_TIMING = {
+  middle: ['MIDDLED', '#ffcf3f'], edge: ['Edge', '#fbf6ea'], toe: ['Off the toe', '#fbf6ea'], handle: ['Off the handle', '#fbf6ea'],
+  back: ['Back of the bat', '#ff8f7a'], 'missed-swing': ['Played and missed', '#ff8f7a'], left: ['Left alone', '#fbf6ea'],
+};
+function crTiming(e) {
+  const zone = e.result === 'middle' && e.front === false ? 'back' : e.result;
+  const [label, color] = CR_TIMING[zone] || [zone, '#fbf6ea'];
+  const el = $('timing');
+  el.classList.remove('half');
+  const ms = e.ms == null ? '' : `<small>${Math.abs(e.ms) <= 25 ? 'on time' : e.ms < 0 ? `early ${-e.ms} ms` : `late ${e.ms} ms`}</small>`;
+  el.innerHTML = label + ms;
+  el.style.color = color;
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  const src = crSource(match.batter);
+  const key = { middle: 'cr-middle', edge: 'cr-edge', toe: 'cr-toe', handle: 'cr-handle', back: 'cr-back', 'missed-swing': 'cr-missed', left: 'cr-left' }[zone];
+  if (src.kind === 'phone') sendTo(src.slot, { t: 'timing', result: key || zone, ms: e.ms });
+}
+
+function cricketEvents(events) {
+  for (const e of events) {
+    switch (e.type) {
+      case 'phase':
+        if (e.phase === 'ready') { cricket.setMode('bat', cfg.view === 'first'); renderCrHud(); }
+        if (e.phase === 'runup') { sfx.serveReady(); const h = match.hud(); hint(h.need ? h.need : `${h.batter} on strike`); }
+        break;
+      case 'delivery':
+        crLast.speed = e.speed;
+        renderCrHud();
+        break;
+      case 'bounce': sfx.pock(); cricket.onBounce(e.x, e.z); break;
+      case 'hit': {
+        cricket.onHit(match);
+        const middle = e.zone === 'middle' && e.front;
+        sfx.bat(Math.min(1, e.speed / 110), middle ? 'middle' : 'edge');
+        crHaptic(middle ? 45 : 20);
+        cricket.shake(middle ? 0.18 : 0.06);
+        cricket.setMode('chase');
+        hint(`${e.shot} · ${e.speed} km/h off the bat`);
+        break;
+      }
+      case 'timing': crTiming(e); break;
+      case 'stumps': sfx.stumps(); cricket.onStumps(match.view ? match.view.p[0] : 0); cricket.shake(0.3); crHaptic(90); break;
+      case 'ball': {
+        const name = match.names[match.batter];
+        if (e.kind === 'out') {
+          callout(e.how === 'bowled' ? 'BOWLED!' : 'CAUGHT!', '#ff6b4a');
+          hint(e.how === 'caught' ? `${name} caught by ${e.by}` : `${name} bowled`);
+          sfx.point(false);
+        } else if (e.boundary) {
+          callout(e.runs === 6 ? 'SIX!' : 'FOUR!', '#ffcf3f');
+          sfx.cheer(e.runs === 6);
+        } else if (e.runs > 0) {
+          callout(`${e.runs} run${e.runs > 1 ? 's' : ''}`, '#fbf6ea');
+        } else if (e.beaten) {
+          callout('Beaten!', '#fbf6ea');
+        } else callout('Dot ball', '#a9a7c9');
+        renderCrHud();
+        break;
+      }
+      case 'over': hint(`End of over ${e.overs}`); break;
+      case 'innings': {
+        callout('INNINGS BREAK', '#ffcf3f');
+        hint(`${match.names[1]} needs ${e.runs + 1} to win${crSource(1).kind === 'phone' && crSource(0).slot === crSource(1).slot ? ' — pass the phone over' : ''}`);
+        renderCrHud();
+        break;
+      }
+      case 'over-match': showCricketOver(e); break;
+    }
+  }
+  if (match.phase !== lastPhase) { lastPhase = match.phase; pushStatus(); }
+}
+function crHaptic(ms) { const src = crSource(match.batter); if (src.kind === 'phone') sendTo(src.slot, { t: 'haptic', ms }); }
+
+function showCricketOver(e) {
+  screen = 'over';
+  sfx.win();
+  const m = match, inn = m.innings;
+  let title;
+  if (m.mode === 'turns') title = e.winner < 0 ? 'Tie!' : `${m.names[e.winner]} wins!`;
+  else if (m.mode === 'chase') title = e.winner === 0 ? 'Target chased!' : 'Bowler wins';
+  else title = 'Innings over';
+  $('overTitle').textContent = title;
+  $('overTitle').style.color = e.winner === 1 && m.mode !== 'turns' ? '#a9a7c9' : '#ffcf3f';
+  $('overScore').textContent = inn.map((i) => `${i.runs}/${i.wkts}`).join('  v  ');
+  $('overStats').textContent = e.text;
+  $('againBtn').textContent = 'Bat again';
+  $('againBtn').disabled = false;
+  $('over').hidden = false;
+  hint('');
+  pushStatus();
+}
+
+function cricketStatus(slot) {
+  if (screen === 'lobby') return 'Cricket: hold the phone like a bat handle, top up, back of the phone = the bat face (toward the screen). Tap Calibrate.';
+  if (screen === 'over') return `${match.result ? match.result.text : 'Innings over'}. Tap Start / Next to bat again.`;
+  const src = crSource(match.batter), h = match.hud();
+  if (src.kind === 'phone' && src.slot === slot) return `Batting: ${h.score} · ${h.overs}${h.need ? ' · ' + h.need : ''}`;
+  return `${h.batter} is batting (${h.score}).`;
+}
+
+function cricketFrame(now, dt) {
+  checkPause();
+  if (screen === 'game' && !paused) {
+    // Sim time <-> host clock, so the phone's timestamped poses line up with the ball.
+    crEpoch = now - (match.t + match.acc + dt) * 1000;
+    const src = crSource(match.batter);
+    match.hold = src.kind === 'phone' ? crHist[src.slot].holdMs() / 1000 : 0.01;
+    cricketEvents(match.update(dt));
+  }
+  const pose = screen === 'lobby' ? null : crPoseAt(match.t);
+  cricket.update(dt, match, pose, now / 1000);
+  cricket.render();
+}
+
 // ---------------- hit cue ----------------
 // Ring at a human receiver's feet, sized to their reach. Faint while the shuttle comes in, gold when hittable.
 const cues = [0, 1].map(() => {
@@ -1022,7 +1270,7 @@ function syncTuneUI() {
 }
 function applyTune() {
   localStorage.setItem(tuneKey(), JSON.stringify(tune));
-  Object.assign(match.tune, simTune());
+  if (match.tune) Object.assign(match.tune, simTune());
   world.rig.shakeScale = world.rig2.shakeScale = tune.shake ? 1 : 0;
 }
 document.querySelectorAll('[data-tune]').forEach((el) => el.addEventListener('input', () => {
@@ -1061,4 +1309,4 @@ connect();
 requestAnimationFrame(frame);
 
 // Debug handle for tests in the browser console.
-window.__rk = { get match() { return match; }, startMatch, toLobby, cfg, keyboard, refreshLobby, racketQ, phones, online, players, world, get shuttleObj() { return shuttle; }, get me() { return me; } };
+window.__rk = { cricket, crHist, get match() { return match; }, startMatch, toLobby, cfg, keyboard, refreshLobby, racketQ, phones, online, players, world, get shuttleObj() { return shuttle; }, get me() { return me; } };

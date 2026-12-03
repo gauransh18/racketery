@@ -142,6 +142,24 @@ kbd { background: #3a3a66; border-radius: 5px; padding: 1px 6px; font-size: 12px
 #practiceStats span { color: var(--mute); font-weight: 600; font-size: 13px; display: block; text-transform: uppercase; letter-spacing: 0.06em; }
 .row.left { justify-content: flex-start; margin-top: 4px; }
 
+/* cricket scoreboard */
+#crHud { position: absolute; top: 18px; left: 18px; background: var(--panel); border-radius: 18px; padding: 12px 18px; min-width: 240px; }
+.cr-main { display: flex; align-items: baseline; gap: 12px; }
+#crName { font-weight: 800; color: var(--p0); font-size: 18px; }
+#crScore { font-size: 40px; font-weight: 900; font-variant-numeric: tabular-nums; }
+#crOvers { color: var(--mute); font-weight: 700; }
+.cr-sub { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 4px; }
+#crLog { display: flex; gap: 5px; }
+#crLog span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: rgba(255,255,255,0.1); }
+#crLog span.b { background: var(--accent); color: var(--dark); }
+#crLog span.w { background: #ff5a4a; }
+#crLog span.z { color: var(--mute); }
+#crSpeed { color: var(--mute); font-size: 13px; font-weight: 700; }
+#crNeed { margin-top: 6px; color: var(--accent); font-weight: 800; }
+/* Batting: the bat fills the bottom of the screen, so text moves up out of its way. */
+body.cricket #hint { bottom: auto; top: 18px; left: auto; right: 18px; transform: none; }
+body.cricket #timing { bottom: auto; top: 46%; }
+
 /* tuning panel */
 #tune { position: fixed; top: 16px; right: 16px; width: 320px; max-height: calc(100% - 32px); overflow: auto; background: var(--panel);
   backdrop-filter: blur(8px); border-radius: 18px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; z-index: 5;

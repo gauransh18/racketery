@@ -21,7 +21,7 @@ The phone page is served over HTTPS (iOS only gives motion sensors to secure pag
 
 ## Sports
 
-Pick **Badminton**, **Table tennis**, **Tennis**, **Pickleball** or **Squash** in the lobby; every mode (1P, Practice, 2P split screen, Online) works with all of them.
+Pick **Badminton**, **Table tennis**, **Tennis**, **Pickleball**, **Squash** or **Cricket** in the lobby. Every mode (1P, Practice, 2P split screen, Online) works with the racket sports; cricket has its own local modes (below).
 
 Tennis, pickleball and squash (`public/shared/ball/`) share one physics module (drag, topspin/backspin, floor bounces, net, walls; sub-stepped plane crossings) with sport configs:
 - **Tennis**: serve into the diagonal box (second serve after a fault, lets), volleys allowed, one bounce; real scoring (15-30-40, deuce, advantage, games; set to 1, 3 or 6 games).
@@ -29,6 +29,17 @@ Tennis, pickleball and squash (`public/shared/ball/`) share one physics module (
 - **Squash**: both players share the court facing the front wall; the ball must hit the front wall above the tin and below the out line before the floor; side/back wall out lines; one bounce; serves land in the opposite back quarter; PAR to 11.
 - Each sport: shot solver fuzz-tested (lands on target, clears the net / hits the front-wall spot), legal serves, per-rule tests, CPU games, timing windows, replica sync, reachability (`test/court.test.mjs`, `test/squash.test.mjs`).
 
+
+Cricket batting (`public/shared/cricket/`, screen side in `public/js/host/cricket.js`): a CPU bowler, your phone is the bat.
+- **Grip:** hold the phone like the bat handle, top up. The back of the phone is the bat's face (pale willow); the screen side is the back of the bat (darker, raised spine, red sticker).
+- **No shot list.** Where the ball goes comes only from physics: at contact the bat's measured orientation gives the face normal, its gyro angular velocity gives the bat speed at the contact point, and the ball bounces off that surface. Front face, back of the bat, edges (outer 28% of the width), toe and handle all come from where the ball meets the bat. Soft hands (slow bat) deaden the ball.
+- **Measured, not guessed:** every orientation sample carries the phone's own timestamp. The screen maps them onto its clock (NTP-style minimum offset plus half the round trip) and keeps a short history; contact is checked against that history on a timeline running just behind the displayed one (its p90 jitter), and between samples the pose is integrated by its angular velocity. Fuzz-tested: the same swing sampled at 120 Hz with no delay or at 60 Hz with 30 ± 15 ms jitter gives the same contact zone and direction within a few degrees.
+- **Footwork** is automatic (the hands move to the ball's height and most of the way to its line along the bat's measured angle); the bat's angle and timing are yours.
+- **Modes:** 1 Player (bat your overs, or chase a target), Nets (endless, no wickets), 2 Players taking turns (second innings chases the first; one phone can be passed over). 1, 2 or 5 overs, 3 wickets. Out: bowled or caught. Local only (not online).
+- **Bowler:** pace, swing, seam and spin with yorker/full/good/short/bouncer lengths per level; deliveries are aimed at a line at the stumps (fuzz-tested to pitch before the stumps).
+- **Fielding:** 10 fielders; catches before the first bounce depend on reach and run; on the ground a fielder dives for anything close and cuts off slower balls; hard-hit balls into gaps reach the rope.
+- **Keyboard:** `Space` swing, `A`/`D` aim, `W` loft, `S` block.
+- Not yet tested with a real phone in hand: the timestamp pipeline is tested with a scripted phone over the real network path.
 
 Table tennis (`public/shared/tt/`):
 - Ball with drag, topspin/backspin (Magnus) and spin-aware bounces; table, net and floor contacts are sub-stepped so a 25 m/s smash can't pass through the net.
@@ -92,7 +103,7 @@ test/              headless sim tests, fake phone controller
 ## Tests
 
 ```bash
-npm test                                    # badminton + table tennis sims, solvers, rules, timing, fusion
+npm test                                    # all sports' sims, solvers, rules, timing, fusion, cricket contact
 npm run test:online                         # real server + two laggy sites (~60 s); SPORT=tabletennis for TT
 node test/fake-online-friend.mjs CODE|new   # bot opponent for an online match in the browser
 node test/fake-controller.mjs ROOMCODE Bot 20   # joins a running room as a fake phone

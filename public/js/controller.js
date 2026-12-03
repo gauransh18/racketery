@@ -274,7 +274,9 @@ function streamOrientation(now = performance.now()) {
   lastSent = now;
   sentCount++;
   const q = relQuat();
-  send({ t: 'ori', q: q.map((v) => Math.round(v * 1e4) / 1e4), w: wBody.map((v) => Math.round(v * 100) / 100) });
+  // ts: the phone's own clock at the sensor sample, so the screen can place it exactly in time
+  // (cricket judges bat contact from these, not from when the message happens to arrive).
+  send({ t: 'ori', q: q.map((v) => Math.round(v * 1e4) / 1e4), w: wBody.map((v) => Math.round(v * 100) / 100), ts: Math.round(now * 10) / 10 });
 }
 
 $('calib').addEventListener('click', () => {
@@ -413,11 +415,19 @@ const TIMING = {
   early: ['Too early', '#ff8f7a', null],
   late: ['Too late', '#ff8f7a', null],
   missed: ['No swing detected', '#ff8f7a', [60]],
+  // Cricket: where the ball met the bat.
+  'cr-middle': ['MIDDLED', '#ffcf3f', [15, 40, 15]],
+  'cr-edge': ['Edge', '#f4f1e8', [25]],
+  'cr-back': ['Back of the bat', '#ff8f7a', [50]],
+  'cr-toe': ['Off the toe', '#f4f1e8', [25]],
+  'cr-handle': ['Off the handle', '#f4f1e8', [25]],
+  'cr-missed': ['Played and missed', '#ff8f7a', [60]],
+  'cr-left': ['Left alone', '#f4f1e8', null],
 };
 function showTiming(result, ms) {
   const [label, color, buzz] = TIMING[result] || [result, '#f4f1e8', null];
   const el = $('feedback');
-  el.innerHTML = label + (result === 'perfect' || result === 'missed' ? '' : `<small>${ms > 0 ? '+' : ''}${ms} ms</small>`);
+  el.innerHTML = label + (result === 'perfect' || result === 'missed' || ms == null ? '' : `<small>${ms > 0 ? '+' : ''}${ms} ms</small>`);
   el.style.color = color;
   el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
   if (buzz && navigator.vibrate) navigator.vibrate(buzz);

@@ -3,6 +3,7 @@ import { Match } from './sim.js';
 import { TTMatch } from './tt/sim.js';
 import { TennisMatch, PickleMatch } from './ball/court.js';
 import { SquashMatch } from './ball/squash.js';
+import { CricketMatch } from './cricket/sim.js';
 
 // Bump when screen <-> server messages change. The server sends it on connect; a mismatch
 // means one side is mid-deploy (old page or old server) and must not be trusted to agree.
@@ -14,7 +15,9 @@ export const SPORTS = {
   tennis: { cls: TennisMatch, label: 'Tennis' },
   pickleball: { cls: PickleMatch, label: 'Pickleball' },
   squash: { cls: SquashMatch, label: 'Squash' },
+  cricket: { cls: CricketMatch, label: 'Cricket', online: false }, // batting vs a CPU bowler; local only
 };
+export const onlineOk = (s) => SPORTS[sportOf(s)].online !== false;
 export const sportOf = (s) => (SPORTS[s] ? s : 'badminton');
 export function createMatch(sport, opts = {}) { return new SPORTS[sportOf(sport)].cls(opts); }
 export function tuneDefaults(sport) { return SPORTS[sportOf(sport)].cls.TUNE; }
