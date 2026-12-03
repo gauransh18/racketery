@@ -29,6 +29,41 @@ export function makeRacket(frameColor) {
   head.add(rim, strings);
   g.add(grip, shaft, head);
   g.userData.head = head;
+  g.userData.gripY = 0.1; g.userData.headY = 0.55;
+  return g;
+}
+
+// Generic strung racket (tennis, squash): grip length gl, throat/shaft sl, oval head rx x ry.
+export function makeStrung(frameColor, { gl, gr, sl, rx, ry, tube }) {
+  const g = new THREE.Group();
+  const grip = mesh(new THREE.CylinderGeometry(gr, gr * 0.9, gl, 8), mat(0x2b2b45));
+  grip.position.y = gl / 2;
+  const shaft = mesh(new THREE.CylinderGeometry(tube * 0.9, tube * 0.9, sl, 6), mat(frameColor));
+  shaft.position.y = gl + sl / 2;
+  const head = new THREE.Group();
+  head.position.y = gl + sl + ry;
+  const rim = mesh(new THREE.TorusGeometry(1, tube / Math.min(rx, ry), 6, 18), mat(frameColor));
+  rim.scale.set(rx, ry, 1);
+  const strings = new THREE.Mesh(new THREE.CircleGeometry(1, 18),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+  strings.scale.set(rx * 0.95, ry * 0.95, 1);
+  head.add(rim, strings);
+  g.add(grip, shaft, head);
+  g.userData.gripY = gl / 2; g.userData.headY = gl + sl + ry;
+  return g;
+}
+
+// Pickleball paddle: solid face on a short handle.
+export function makePicklePaddle(color) {
+  const g = new THREE.Group();
+  const handle = mesh(new THREE.BoxGeometry(0.034, 0.13, 0.028), mat(0x2b2b45));
+  handle.position.y = 0.065;
+  const face = mesh(new THREE.BoxGeometry(0.19, 0.25, 0.014), mat(color));
+  face.position.y = 0.13 + 0.125;
+  const edge = mesh(new THREE.BoxGeometry(0.2, 0.26, 0.008), mat(0x1b1b2f));
+  edge.position.y = face.position.y;
+  g.add(handle, face, edge);
+  g.userData.gripY = 0.065; g.userData.headY = 0.255;
   return g;
 }
 
@@ -99,17 +134,31 @@ export function makePlayer(shirt, { hair = 0x3a2618, skin = 0xe8b48a, shorts = 0
   const paddleRig = new THREE.Group();
   const wrist = new THREE.Group();          // rotated by the phone's orientation
   wrist.position.set(0, -0.03, 0.12);
-  const paddle = makePaddle(shirt);
-  paddle.position.set(0, 0.03 - 0.05, -0.12); // grip (handle middle, y=0.05) lands on the rig origin
-  const floatRacket = makeRacket(shirt);
-  floatRacket.scale.setScalar(1.4);                  // drawn larger: it's alone on a big court
-  floatRacket.position.set(0, 0.03 - 0.1 * 1.4, -0.12); // badminton grip middle is y=0.1 (scaled)
-  wrist.add(paddle, floatRacket);
+  // One racket per sport; setEquipment shows the right one. Each model records where its grip
+  // middle and head centre are (gripY/headY); placing it puts the grip on the rig origin, and
+  // `headInWrist` is the head centre's height above the wrist pivot (used to meet the ball).
+  // Scales > 1 draw it larger than life so it reads on a TV without a body around it.
+  const rackets = {
+    badminton: [makeRacket(shirt), 1.4],
+    tabletennis: [makePaddle(shirt), 1],
+    tennis: [makeStrung(shirt, { gl: 0.19, gr: 0.018, sl: 0.1, rx: 0.13, ry: 0.16, tube: 0.014 }), 1.25],
+    pickleball: [makePicklePaddle(shirt), 1.3],
+    squash: [makeStrung(shirt, { gl: 0.18, gr: 0.015, sl: 0.18, rx: 0.095, ry: 0.12, tube: 0.009 }), 1.3],
+  };
+  for (const [sport, [model, sc]] of Object.entries(rackets)) {
+    model.scale.setScalar(sc);
+    model.position.set(0, 0.03 - model.userData.gripY * sc, -0.12);
+    model.userData.headInWrist = model.position.y + model.userData.headY * sc;
+    model.userData.sport = sport;
+    wrist.add(model);
+    rackets[sport] = model;
+  }
+  const paddle = rackets.tabletennis, floatRacket = rackets.badminton;
   paddleRig.add(wrist);
   root.add(paddleRig);
   body.visible = false;
 
-  root.userData = { body, legs, offArm, shoulder, armPivot, racket, paddle, floatRacket, paddleRig, wrist, torso };
+  root.userData = { body, legs, offArm, shoulder, armPivot, racket, paddle, floatRacket, rackets, paddleRig, wrist, torso };
   return root;
 }
 
@@ -139,21 +188,23 @@ export function makePaddle(rubberColor) {
   const back = mesh(new THREE.CylinderGeometry(0.073, 0.073, 0.004, 14), mat(0x1b1b1f));
   back.rotation.x = Math.PI / 2; back.position.set(0, 0.17, -0.008);
   g.add(handle, blade, front, back);
+  g.userData.gripY = 0.05; g.userData.headY = 0.17;
   return g;
 }
 
 // Both sports: no body, only the floating racket for that sport.
 export function setEquipment(player, sport) {
-  const { body, paddle, floatRacket } = player.userData;
+  const { body, rackets } = player.userData;
   body.visible = false;
-  paddle.visible = sport === 'tabletennis';
-  floatRacket.visible = sport !== 'tabletennis';
+  for (const [s, m] of Object.entries(rackets)) m.visible = s === sport;
 }
+// Head centre above the wrist pivot for this sport's racket (where it should meet the ball).
+export const headInWrist = (player, sport) => (player.userData.rackets[sport] || player.userData.rackets.badminton).userData.headInWrist;
 
-export function makeBall() {
+// Balls are drawn a bit larger than life so they read on a TV.
+export function makeBall(color = 0xfff7e8, radius = 0.02 * 1.6, detail = 1) {
   const g = new THREE.Group();
-  const ball = mesh(new THREE.IcosahedronGeometry(0.02 * 1.6, 1), mat(0xfff7e8, { roughness: 0.5 })); // drawn a bit large to read on a TV
-  g.add(ball);
+  g.add(mesh(new THREE.IcosahedronGeometry(radius, detail), mat(color, { roughness: 0.55 })));
   return g;
 }
 

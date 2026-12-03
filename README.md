@@ -21,7 +21,14 @@ The phone page is served over HTTPS (iOS only gives motion sensors to secure pag
 
 ## Sports
 
-Pick **Badminton** or **Table tennis** in the lobby; every mode (1P, Practice, 2P, Online) works with both.
+Pick **Badminton**, **Table tennis**, **Tennis**, **Pickleball** or **Squash** in the lobby; every mode (1P, Practice, 2P split screen, Online) works with all of them.
+
+Tennis, pickleball and squash (`public/shared/ball/`) share one physics module (drag, topspin/backspin, floor bounces, net, walls; sub-stepped plane crossings) with sport configs:
+- **Tennis**: serve into the diagonal box (second serve after a fault, lets), volleys allowed, one bounce; real scoring (15-30-40, deuce, advantage, games; set to 1, 3 or 6 games).
+- **Pickleball**: underhand serve past the kitchen; the two-bounce rule and no volleys from the kitchen (enforced by where you're moved, never by surprise faults); rally scoring to 11, win by 2.
+- **Squash**: both players share the court facing the front wall; the ball must hit the front wall above the tin and below the out line before the floor; side/back wall out lines; one bounce; serves land in the opposite back quarter; PAR to 11.
+- Each sport: shot solver fuzz-tested (lands on target, clears the net / hits the front-wall spot), legal serves, per-rule tests, CPU games, timing windows, replica sync, reachability (`test/court.test.mjs`, `test/squash.test.mjs`).
+
 
 Table tennis (`public/shared/tt/`):
 - Ball with drag, topspin/backspin (Magnus) and spin-aware bounces; table, net and floor contacts are sub-stepped so a 25 m/s smash can't pass through the net.

@@ -138,7 +138,7 @@ export class TTMatch extends Match {
     this.phase = PHASE.POINT;
     this.phaseT = 0;
     this.emit({ type: 'let' });
-    for (const p of this.players) { p.tx = 0; p.tz = side(p.slot) * this.baseZ; }
+    for (const p of this.players) { const r = this.readyPos(p.slot); p.tx = r.x; p.tz = r.z; }
   }
 
   // Serve changes every 2 points; every point once both reach target - 1 (deuce).

@@ -8,7 +8,7 @@
 // Server -> screen:  online:joined {code, side, token, target} | online:error {reason}
 //                    online:lobby {names, connected, ready} | online:pong {c}
 //                    online:snap {s, paused} | online:ev {ev} | online:ori {side, q, w} | online:start {target}
-import { createMatch, sportOf } from '../public/shared/sports.js';
+import { createMatch, sportOf, targetsOf, defaultTarget } from '../public/shared/sports.js';
 import { aimFromQuat } from '../public/shared/input.js';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -99,7 +99,9 @@ export class Online {
   create(room, msg) {
     if (room.online) this.leave(room);
     const code = this.code();
-    const rec = { code, sport: sportOf(msg.sport), target: [7, 11, 21].includes(msg.target) ? msg.target : 11, sides: [null, null], match: null, running: false, lastSnap: 0 };
+    const sport = sportOf(msg.sport);
+    const target = targetsOf(sport).includes(msg.target) ? msg.target : defaultTarget(sport); // per-sport choices
+    const rec = { code, sport, target, sides: [null, null], match: null, running: false, lastSnap: 0 };
     this.matches.set(code, rec);
     this.seat(rec, 0, room, msg.name);
   }

@@ -1,11 +1,11 @@
 // Host display: runs the match, renders it, relays phone input.
 import * as THREE from 'three';
 import { PHASE } from '/shared/sim.js';
-import { createMatch, sportOf, tuneDefaults, PROTOCOL } from '/shared/sports.js';
+import { createMatch, sportOf, tuneDefaults, targetsOf, defaultTarget, PROTOCOL } from '/shared/sports.js';
 import { TABLE } from '/shared/tt/physics.js';
 import { aimFromQuat } from '/shared/input.js';
 import { createWorld } from './world.js';
-import { makePlayer, makeShuttle, makeBall, setHand, setFirstPerson, setEquipment } from './models.js';
+import { makePlayer, makeShuttle, makeBall, setHand, setFirstPerson, setEquipment, headInWrist } from './models.js';
 import { sfx, unlockAudio } from './audio.js';
 import { OnlineClient } from '/shared/netclient.js';
 
@@ -60,16 +60,43 @@ const players = COLORS.map((c, i) => {
   return p;
 });
 // The flying object: a shuttlecock or a ball, depending on the sport.
-const shuttleModel = makeShuttle(), ballModel = makeBall();
-world.scene.add(shuttleModel, ballModel);
-let shuttle = shuttleModel;
-const isTT = () => cfg.sport === 'tabletennis';
+// Everything about how a sport looks and sounds on the big screen, in one table.
+//   ball: model; hit: sound; ring: landing-mark size; scale2p: ball scale in the far side view;
+//   restY: height below which the ball counts as lying still; bounceY: where bounce marks sit.
+const VIEW = {
+  badminton: { ball: makeShuttle(), hit: 'hit', ring: 1, scale2p: 1.7, restY: 0.001, bounceY: 0.01, bounceRing: 0.4,
+    shots: { smash: 'SMASH!', clear: 'Clear', drop: 'Drop', net: 'Net shot', drive: 'Drive', lift: 'Lift' } },
+  tabletennis: { ball: makeBall(0xfff7e8, 0.032, 1), hit: 'paddle', ring: 0.5, scale2p: 1.5, restY: 0.025, bounceY: TABLE.height + 0.003, bounceRing: 0.3,
+    shots: { smash: 'SMASH!', drive: 'Topspin', block: 'Block', push: 'Push', lob: 'Lob' } },
+  tennis: { ball: makeBall(0xd9f23a, 0.05, 1), hit: 'hit', ring: 0.8, scale2p: 1.6, restY: 0.04, bounceY: 0.01, bounceRing: 0.45,
+    shots: { smash: 'SMASH!', drive: 'Topspin', volley: 'Volley', slice: 'Slice', drop: 'Drop shot', lob: 'Lob' } },
+  pickleball: { ball: makeBall(0xf2e33a, 0.052, 1), hit: 'paddle', ring: 0.6, scale2p: 1.5, restY: 0.045, bounceY: 0.01, bounceRing: 0.4,
+    shots: { smash: 'SMASH!', drive: 'Drive', volley: 'Volley', dink: 'Dink', lob: 'Lob' } },
+  squash: { ball: makeBall(0x1b1b1f, 0.036, 1), hit: 'hit', ring: 0.6, scale2p: 1.4, restY: 0.025, bounceY: 0.01, bounceRing: 0.3,
+    shots: { kill: 'KILL!', drive: 'Drive', drop: 'Drop', lob: 'Lob' } },
+};
+for (const v of Object.values(VIEW)) { v.ball.visible = false; world.scene.add(v.ball); }
+const view = () => VIEW[cfg.sport] || VIEW.badminton;
+let shuttle = VIEW.badminton.ball;
 function applySport() {
   world.setSport(cfg.sport);
-  players.forEach((p) => setEquipment(p, cfg.sport));
-  shuttle = isTT() ? ballModel : shuttleModel;
-  (isTT() ? shuttleModel : ballModel).visible = false;
+  players.forEach((p, i) => {
+    setEquipment(p, cfg.sport);
+    p.rotation.y = match.facing(i) > 0 ? 0 : Math.PI; // squash: both face the front wall
+  });
+  for (const v of Object.values(VIEW)) v.ball.visible = false;
+  shuttle = view().ball;
   document.querySelectorAll('#sportSeg button').forEach((b) => b.classList.toggle('on', b.dataset.sport === cfg.sport));
+  buildTargetSeg();
+}
+
+// "Game to" choices differ per sport (tennis: games in the set).
+function buildTargetSeg() {
+  const opts = targetsOf(cfg.sport);
+  if (!opts.includes(Number(cfg.target))) cfg.target = defaultTarget(cfg.sport);
+  const seg = $('targetSeg');
+  seg.innerHTML = opts.map((t) => `<button data-target="${t}" class="${t === Number(cfg.target) ? 'on' : ''}">${t}${cfg.sport === 'tennis' ? (t === 1 ? ' game' : ' games') : ''}</button>`).join('');
+  document.querySelector('#targetField .lbl').textContent = cfg.sport === 'tennis' ? 'Set to' : 'Game to';
 }
 const racketQ = [new THREE.Quaternion(), new THREE.Quaternion()];
 
@@ -386,7 +413,7 @@ segment('sportSeg', 'sport', () => setSport(cfg.sport, true));
 // Switch sport: scenery, equipment, the feel settings for that sport, and an idle match to match.
 function setSport(sport, fromUser = false) {
   sport = sportOf(sport);
-  if (sport === cfg.sport && !fromUser && shuttle === (sport === 'tabletennis' ? ballModel : shuttleModel)) return;
+  if (sport === cfg.sport && !fromUser && shuttle === (VIEW[sport] || VIEW.badminton).ball) return;
   if (fromUser && online.code) { leaveOnline(); setOnlineStatus('Left the online match to switch sport.', true); }
   cfg.sport = sport;
   localStorage.setItem('rk.sport', sport);
@@ -549,13 +576,14 @@ function beginGame({ practice, target, names }) {
   $('scoreboard').hidden = practice;
   $('practiceStats').hidden = !practice;
   // Far side camera in classic 2P; narrower halves in split screen; tiny-looking in first person.
-  shuttle.scale.setScalar(cfg.mode === '2p' && !isSplit() ? (isTT() ? 1.5 : 1.7) : cfg.view === 'first' ? 1.4 : isSplit() ? 1.2 : 1);
+  shuttle.scale.setScalar(cfg.mode === '2p' && !isSplit() ? view().scale2p : cfg.view === 'first' ? 1.4 : isSplit() ? 1.2 : 1);
+  players.forEach((p, i) => { p.rotation.y = match.facing(i) > 0 ? 0 : Math.PI; });
   $('lobby').hidden = true;
   $('over').hidden = true;
   $('hud').hidden = false;
   $('n0').textContent = names[0];
   $('n1').textContent = names[1];
-  $('toLabel').textContent = `to ${target}`;
+  $('toLabel').textContent = match.scoreLabel();
   updateScore(false);
   syncTuneUI();
 }
@@ -617,6 +645,7 @@ function callout(text, color = '#fbf6ea') {
 function hint(text) { $('hint').textContent = text || ''; }
 
 function updateScore(bump, who = -1) {
+  $('toLabel').textContent = match.scoreLabel(); // tennis: 15 – 30 / Deuce / Adv
   $('s0').textContent = match.score[0];
   $('s1').textContent = match.score[1];
   $('sv0').classList.toggle('on', match.server === 0);
@@ -683,10 +712,7 @@ function showTiming(e) {
   if (s >= 0) { live[s].timing = `${e.result} ${e.ms > 0 ? '+' : ''}${e.ms}ms`; sendTo(s, { t: 'timing', result: e.result, ms: e.ms }); }
 }
 
-const SHOT_NAMES = {
-  badminton: { smash: 'SMASH!', clear: 'Clear', drop: 'Drop', net: 'Net shot', drive: 'Drive', lift: 'Lift' },
-  tabletennis: { smash: 'SMASH!', drive: 'Topspin', block: 'Block', push: 'Push', lob: 'Lob' },
-};
+// Shot names live in VIEW[sport].shots.
 
 function handleEvents(events) {
   for (const e of events) {
@@ -694,19 +720,22 @@ function handleEvents(events) {
       case 'hit': {
         const big = e.shot === 'smash';
         if (big) { sfx.smash(); world.shake(0.55); if (!inOnlineGame()) hitStop = 0.07; world.puff(match.shuttle.p, 16, 0xffffff, 5); }
-        else if (isTT()) { sfx.paddle(e.power); world.shake(0.04); world.puff(match.shuttle.p, 3, 0xffffff, 1.2); }
+        else if (view().hit === 'paddle') { sfx.paddle(e.power); world.shake(0.04); world.puff(match.shuttle.p, 3, 0xffffff, 1.2); }
         else { sfx.hit(e.power); world.shake(0.08); world.puff(match.shuttle.p, 6, 0xffffff, 2.5); }
         haptic(e.who, big ? 70 : 35);
         if (big) callout('SMASH!', e.who === 0 ? '#ff6b4a' : '#3fb6ff');
-        const names = SHOT_NAMES[cfg.sport] || SHOT_NAMES.badminton;
+        const names = view().shots;
         hint(names[e.shot] ? `${playerName(e.who)}: ${names[e.shot]}` : '');
         break;
       }
       case 'timing': if (!inOnlineGame() || e.who === me) showTiming(e); break;
       case 'net': sfx.net(); world.puff(match.shuttle.p, 5, 0xdedede, 1.5); break;
       case 'whiff': sfx.whoosh(); break;
-      case 'land': sfx.land(e.in); world.landMark(e.x, e.z, e.in, 0.01, isTT() ? 0.5 : 1); world.puff([e.x, 0.05, e.z], 6, e.in ? 0x7dffa8 : 0xff5a4a, 2); break;
-      case 'bounce': sfx.pock(); world.landMark(e.x, e.z, true, TABLE.height + 0.003, 0.3); break;
+      case 'land': sfx.land(e.in); world.landMark(e.x, e.z, e.in, 0.01, view().ring); world.puff([e.x, 0.05, e.z], 6, e.in ? 0x7dffa8 : 0xff5a4a, 2); break;
+      case 'bounce': sfx.pock(); world.landMark(e.x, e.z, e.in !== false, view().bounceY, view().bounceRing); break;
+      case 'wall': sfx.pock(); break;
+      case 'fault': callout('FAULT', '#fbf6ea'); hint('Second serve'); break;
+      case 'game': callout('GAME', e.winner === 0 ? '#ff6b4a' : '#3fb6ff'); break;
       case 'let': callout('LET', '#fbf6ea'); hint('Serve clipped the net: replay'); break;
       case 'point': {
         if (match.practice) {
@@ -722,7 +751,7 @@ function handleEvents(events) {
         updateScore(true, e.winner);
         haptic(e.winner, 25);
         const [a, b] = e.score, t = Number(cfg.target);
-        if (match.winner < 0 && (a >= t - 1 || b >= t - 1) && a !== b) setTimeout(() => callout('GAME POINT', '#ffcf3f'), 900);
+        if (cfg.sport !== 'tennis' && match.winner < 0 && (a >= t - 1 || b >= t - 1) && a !== b) setTimeout(() => callout('GAME POINT', '#ffcf3f'), 900);
         break;
       }
       case 'serve':
@@ -840,6 +869,9 @@ function animateRacket(pi, dt) {
 const RIG = {
   tabletennis: { rest: [0.28, 1.0, -0.32], fpRest: [0.26, 1.24, -0.52], head: 0.15, shoulder: [0.2, 1.3, 0], arm: 1.0, near: 1.25, ramp: 0.6, zMin: -1.6 },
   badminton: { rest: [0.3, 1.2, -0.3], fpRest: [0.3, 1.15, -0.55], head: 0.66, shoulder: [0.2, 1.45, 0], arm: 1.5, near: 2.0, ramp: 0.8, zMin: -3 },
+  tennis: { rest: [0.35, 1.05, -0.3], fpRest: [0.32, 1.15, -0.55], shoulder: [0.2, 1.45, 0], arm: 1.6, near: 2.4, ramp: 1.0, zMin: -4 },
+  pickleball: { rest: [0.3, 1.0, -0.3], fpRest: [0.3, 1.1, -0.5], shoulder: [0.2, 1.4, 0], arm: 1.2, near: 1.9, ramp: 0.8, zMin: -3 },
+  squash: { rest: [0.32, 1.0, -0.3], fpRest: [0.3, 1.1, -0.52], shoulder: [0.2, 1.4, 0], arm: 1.4, near: 2.0, ramp: 0.8, zMin: -9 },
 };
 const _ball = new THREE.Vector3(), _blade = new THREE.Vector3(), _goal = new THREE.Vector3();
 const paddleAt = [new THREE.Vector3(0.28, 1.0, -0.32), new THREE.Vector3(0.28, 1.0, -0.32)];
@@ -855,11 +887,11 @@ function placePaddle(pi, dt) {
   const rest = _goal.set(rx * hs, ry, rz);
   // Ball in this player's local frame (players at +z face -z; at -z they're turned around).
   const sp = inOnlineGame() ? online.client.shuttleDraw() : match.shuttle.p;
-  const flip = pi === 0 ? 1 : -1;
+  const flip = match.facing(pi);
   // Aim slightly ahead of the ball by the follow's own lag, so the head arrives with it, not after.
   const sv = match.shuttle.v, LEAD = 0.035;
   _ball.set((sp[0] + sv[0] * LEAD - g.position.x) * flip, sp[1] + sv[1] * LEAD, (sp[2] + sv[2] * LEAD - g.position.z) * flip);
-  const incoming = screen === 'game' && match.phase === PHASE.RALLY && match.lastHitter === 1 - pi && _ball.z > R.zMin;
+  const incoming = screen === 'game' && match.incomingFor(pi) && _ball.z > R.zMin;
   let w = 0;
   if (incoming) {
     const d = Math.hypot(_ball.x - rest.x, _ball.z - rest.z);
@@ -868,7 +900,7 @@ function placePaddle(pi, dt) {
   if (w > 0) {
     // Put the centre of the head (not the grip) on it: head = wrist pivot + R * (0, head, -0.12),
     // where `head` is the head centre's height above the wrist pivot in the racket's own frame.
-    _blade.set(0, R.head, -0.12).applyQuaternion(racketQ[pi]).add(wrist.position);
+    _blade.set(0, headInWrist(g, cfg.sport), -0.12).applyQuaternion(racketQ[pi]).add(wrist.position);
     _ball.sub(_blade);
     // Stay within arm's reach of the shoulder.
     const sh = new THREE.Vector3(R.shoulder[0] * hs, R.shoulder[1], R.shoulder[2]);
@@ -915,7 +947,7 @@ function frame(now) {
   shuttle.position.set(sp[0], Math.max(sp[1], 0.03), sp[2]);
   const v = match.shuttle.v;
   const sv = Math.hypot(v[0], v[1], v[2]);
-  if (isTT()) {
+  if (cfg.sport !== 'badminton') {
     shuttle.rotation.x += sv * dt * 3; // a ball just spins along
   } else if (sv > 0.3) {
     // cork (local -y) leads along velocity
@@ -926,12 +958,12 @@ function frame(now) {
     shuttle.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), 1.2); // lying on its side
   }
   shuttle.visible = screen !== 'lobby';
-  world.updateShuttleFx(dt, sp, match.shuttle.held, screen === 'game' && !match.shuttle.held && sp[1] > (isTT() ? 0.025 : 0.001));
+  world.updateShuttleFx(dt, sp, match.shuttle.held, screen === 'game' && !match.shuttle.held && sp[1] > view().restY);
 
   updateCue(now);
   const focusFor = (pi) => ({
     me: { x: players[pi].position.x, z: players[pi].position.z, moving: match.players[pi].moving },
-    side: pi === 0 ? 1 : -1,
+    side: match.facing(pi),
     shuttle: { x: sp[0], y: sp[1], z: sp[2] },
     shuttleLive: screen === 'game' && !match.shuttle.held && sp[1] > 0.001,
   });
@@ -958,8 +990,7 @@ function updateCue(now) {
   for (const pi of [0, 1]) {
     const c = cues[pi];
     const mp = match.players[pi];
-    const incoming = screen === 'game' && match.phase === PHASE.RALLY && match.lastHitter === 1 - pi
-      && Math.sign(match.shuttle.p[2]) === (pi === 0 ? 1 : -1);
+    const incoming = screen === 'game' && match.incomingFor(pi);
     const show = tune.cue && mp.kind !== 'ai' && (!inOnlineGame() || pi === me) && incoming;
     const hot = show && match.inReach(mp);
     const target = !show ? 0 : hot ? 0.95 : 0.3;

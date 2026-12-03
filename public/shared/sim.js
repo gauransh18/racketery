@@ -42,6 +42,16 @@ export class Match {
   get baseZ() { return BASE_Z; }          // ready position depth
   get pointPause() { return POINT_PAUSE; }
   get humanSpeed() { return 6.2; }        // humans get generous auto-movement; timing is the skill
+  // Which way along z this player faces / which half they defend (+1 or -1). Sports where both
+  // players share one side (squash) return +1 for both.
+  facing(slot) { return side(slot); }
+  readyPos(slot) { return { x: 0, z: side(slot) * this.baseZ }; }
+  // Is the shuttle/ball on its way to this player (for hit cues)?
+  incomingFor(slot) {
+    return this.phase === PHASE.RALLY && this.lastHitter === 1 - slot && Math.sign(this.shuttle.p[2]) === this.facing(slot);
+  }
+  // Middle of the scoreboard (sports with game/point scoring override this).
+  scoreLabel() { return `to ${this.target}`; }
   aiLevel(p) { const L = this.constructor.AI_LEVELS; return L[p.level] || L.medium; }
 
   constructor(opts = {}) {
@@ -59,8 +69,7 @@ export class Match {
       name: slot === 0 ? 'P1' : 'P2',
       hand: 'R',
       level: 'medium',
-      x: 0, z: side(slot) * this.baseZ,
-      tx: 0, tz: side(slot) * this.baseZ,
+      x: 0, z: 0, tx: 0, tz: 0,
       speed: 6.2,
       swingAt: -9,         // sim time of the latest live swing
       swing: null,         // {power, aim}
@@ -68,6 +77,7 @@ export class Match {
       ai: null,
       win: null,           // contact window for the incoming shot: {enter, last, idealT}
     }));
+    for (const p of this.players) { const r = this.readyPos(p.slot); p.x = p.tx = r.x; p.z = p.tz = r.z; }
     if (opts.players) opts.players.forEach((p, i) => Object.assign(this.players[i], p));
     this.score = [0, 0];
     this.server = 0;
@@ -277,7 +287,7 @@ export class Match {
     this.phaseT = 0;
     if (!this.practice && this.gameWon()) this.winner = this.score[0] > this.score[1] ? 0 : 1;
     this.emit({ type: 'point', winner, reason, score: [...this.score], rally: this.rallyLen });
-    for (const p of this.players) { p.tx = 0; p.tz = side(p.slot) * this.baseZ; }
+    for (const p of this.players) { const r = this.readyPos(p.slot); p.tx = r.x; p.tz = r.z; }
   }
 
   // Badminton: rally winner serves; first to target, win by 2, capped at target + 9.
@@ -398,7 +408,7 @@ export class Match {
     this.emit({ type: 'hit', who: slot, shot: type, power, speed: Math.hypot(...shot.v), p: sh.p.slice(), v: sh.v.slice(), ...this.hitExtra() });
     // Hitter recovers to base; receiver runs to intercept.
     const me = this.players[slot];
-    me.tx = 0; me.tz = side(slot) * this.baseZ;
+    const r = this.readyPos(slot); me.tx = r.x; me.tz = r.z;
     for (const q of this.players) { q.win = null; q.judged = false; }
     this.planIntercept(1 - slot);
   }

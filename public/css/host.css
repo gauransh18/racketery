@@ -43,7 +43,7 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 
 .setup { display: flex; flex-direction: column; gap: 14px; }
 .field .lbl { font-size: 13px; color: var(--mute); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.08em; }
-.seg { display: inline-flex; background: rgba(255,255,255,0.06); border-radius: 12px; padding: 4px; }
+.seg { display: inline-flex; flex-wrap: wrap; background: rgba(255,255,255,0.06); border-radius: 12px; padding: 4px; }
 .seg button { padding: 9px 16px; border-radius: 9px; color: var(--mute); font-weight: 700; background: transparent; }
 .seg button.on { background: #3a3a66; color: var(--ink); }
 

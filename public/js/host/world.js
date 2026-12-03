@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { COURT } from '/shared/physics.js';
 import { TABLE } from '/shared/tt/physics.js';
+import { TennisMatch, PickleMatch } from '/shared/ball/court.js';
+import { SQUASH, sideOutAt } from '/shared/ball/squash.js';
 import { mat } from './models.js';
 
 export function createWorld(canvas) {
@@ -37,8 +39,14 @@ export function createWorld(canvas) {
   buildCourt(courtGroup);
   buildNet(courtGroup);
   const tableGroup = buildTable();
-  tableGroup.visible = false;
-  scene.add(courtGroup, tableGroup);
+  const groups = {
+    badminton: courtGroup,
+    tabletennis: tableGroup,
+    tennis: buildNetCourt(TennisMatch.CFG, { court: 0x2f6fb3, apron: 0x3f8f5a, pad: [18, 40], lines: 'tennis' }),
+    pickleball: buildNetCourt(PickleMatch.CFG, { court: 0x2f6fb3, kitchen: 0x3f9e6f, apron: 0x2b6d4a, pad: [12, 22], lines: 'pickle' }),
+    squash: buildSquash(),
+  };
+  for (const g of Object.values(groups)) { g.visible = g === courtGroup; scene.add(g); }
   const clouds = buildScenery(scene);
 
   // Shuttle blob shadow (reads depth far better than the real shadow alone).
@@ -84,6 +92,10 @@ export function createWorld(canvas) {
   // fpAhead: first-person resting gaze distance; side: 2-player broadcast camera.
   const CAMS = {
     badminton: { back: 7.2, up: 4.3, shoulder: 0, lookBack: 2.5, lookMax: 2, lookH: 0.9, fpAhead: 9, fpClamp: 0.6, side: [13.5, 7.2], orbit: [15, 6.5], fpEye: 1.62 },
+    tennis: { back: 9, up: 4.6, shoulder: 0, lookBack: 4, lookMax: 4, lookH: 1.0, fpAhead: 14, fpClamp: 1.0, side: [19, 9], orbit: [24, 9], fpEye: 1.65 },
+    pickleball: { back: 6, up: 3.6, shoulder: 0, lookBack: 2.2, lookMax: 2, lookH: 0.8, fpAhead: 8, fpClamp: 0.6, side: [11, 5.8], orbit: [14, 5.5], fpEye: 1.6 },
+    // Squash: both players face the front wall; cameras sit behind the glass back wall.
+    squash: { back: 4.2, up: 3.6, shoulder: 0, lookBack: 2.6, lookMax: -2, lookH: 1.5, fpAhead: 6, fpClamp: 0.5, side: [0, 6.5, 9.5], orbit: [10, 5], fpEye: 1.6, top: true },
     tabletennis: { back: 2.7, up: 2.3, shoulder: 0.15, lookBack: 0.9, lookMax: 0.5, lookH: 0.8, fpAhead: 4, fpClamp: 0.25, side: [4.6, 2.7], orbit: [6, 3.2], fpEye: 1.55 },
   };
   const newRig = () => ({ mode: 'lobby', sport: 'badminton', pos: new THREE.Vector3(0, 7, 16), look: new THREE.Vector3(0, 1, 0), trauma: 0, shakeT: 0, orbit: 0, shakeScale: 1, bobT: 0 });
@@ -128,9 +140,10 @@ export function createWorld(canvas) {
       const sh = new THREE.Vector3(focus.shuttle.x, Math.min(focus.shuttle.y, 7), sd * Math.min(sd * focus.shuttle.z, sd * focus.me.z - C.fpClamp));
       tl.copy(ahead).lerp(sh, focus.shuttleLive ? 0.55 : 0);
     } else {
-      // Broadcast side view for two players.
-      tp.set(C.side[0], C.side[1], focus.shuttle.z * 0.15);
-      tl.set(0, rig.sport === 'tabletennis' ? 0.75 : 0.6, focus.shuttle.z * 0.2);
+      // Broadcast side view for two players (squash: from above the back wall instead).
+      if (C.top) { tp.set(0, C.side[1], C.side[2]); tl.set(0, 1.2, -1.5); }
+      else tp.set(C.side[0], C.side[1], focus.shuttle.z * 0.15);
+      if (!C.top) tl.set(0, rig.sport === 'tabletennis' ? 0.75 : 0.6, focus.shuttle.z * 0.2);
     }
     const fov = rig.mode === 'fp' ? 72 : view.split ? 58 : 50; // split halves are narrow: see a bit wider
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
@@ -159,7 +172,7 @@ export function createWorld(canvas) {
     const floorY = onTable ? TABLE.height + 0.004 : 0.008;
     blob.position.y = floorY;
     const hAbove = Math.max(0, p[1] - floorY);
-    const s = (rig.sport === 'tabletennis' ? 0.28 : 1) * (1 + hAbove * 0.25);
+    const s = (BLOB[rig.sport] || 1) * (1 + hAbove * 0.25);
     blob.scale.setScalar(s);
     blob.material.opacity = Math.max(0.08, 0.38 - hAbove * 0.05);
 
@@ -243,11 +256,96 @@ export function createWorld(canvas) {
     updateCamera, updateShuttleFx, puff, landMark,
     setSport(sport) {
       rig.sport = rig2.sport = sport;
-      courtGroup.visible = sport !== 'tabletennis';
-      tableGroup.visible = sport === 'tabletennis';
+      for (const [k, g] of Object.entries(groups)) g.visible = k === sport;
     },
     shake: (amount) => { for (const r of [rig, rig2]) r.trauma = Math.min(1, r.trauma + amount); },
   };
+}
+
+// Ball shadow size per sport (relative to the shuttle's).
+const BLOB = { badminton: 1, tabletennis: 0.28, tennis: 0.4, pickleball: 0.42, squash: 0.28 };
+
+// Tennis / pickleball court with net. cfg is the sport's CFG (court + net sizes).
+function buildNetCourt(cfg, look) {
+  const g = new THREE.Group();
+  const L = cfg.court.halfLen, Wd = cfg.court.halfWidth;
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(look.pad[0], 0.06, look.pad[1]), mat(look.apron));
+  pad.position.y = -0.035; pad.receiveShadow = true; g.add(pad);
+  const outerW = look.lines === 'tennis' ? 5.485 : Wd;   // tennis draws the doubles alleys too
+  const surf = new THREE.Mesh(new THREE.BoxGeometry(outerW * 2, 0.02, L * 2), mat(look.court));
+  surf.position.y = -0.008; surf.receiveShadow = true; g.add(surf);
+  if (look.kitchen) {
+    for (const sz of [-1, 1]) {
+      const k = new THREE.Mesh(new THREE.BoxGeometry(Wd * 2, 0.02, cfg.kitchen), mat(look.kitchen));
+      k.position.set(0, -0.006, sz * cfg.kitchen / 2); k.receiveShadow = true; g.add(k);
+    }
+  }
+  const white = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const line = (x, z, w, l) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), white); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.004, z); g.add(m); };
+  const lw = 0.05;
+  for (const sx of [-1, 1]) { line(sx * Wd, 0, lw, L * 2); if (outerW !== Wd) line(sx * outerW, 0, lw, L * 2); }
+  for (const sz of [-1, 1]) line(0, sz * L, outerW * 2, lw);
+  if (look.lines === 'tennis') {
+    const sl = 6.4;
+    for (const sz of [-1, 1]) { line(0, sz * sl, Wd * 2, lw); line(0, sz * sl / 2, lw, sl); line(0, sz * (L - 0.1), lw, 0.2); }
+  } else {
+    for (const sz of [-1, 1]) { line(0, sz * cfg.kitchen, Wd * 2, lw); line(0, sz * (cfg.kitchen + L) / 2, lw, L - cfg.kitchen); }
+  }
+  // Net
+  const net = cfg.env.net;
+  for (const sx of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, net.hp, 6), mat(0x2b2b45));
+    post.position.set(sx * net.halfW, net.hp / 2, 0); post.castShadow = true; g.add(post);
+  }
+  const c = document.createElement('canvas'); c.width = c.height = 32;
+  const cx = c.getContext('2d'); cx.strokeStyle = '#1b1b2f'; cx.lineWidth = 4; cx.strokeRect(0, 0, 32, 32);
+  const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  const nh = (net.hc + net.hp) / 2;
+  tex.repeat.set(net.halfW * 2 / 0.05, nh / 0.05);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(net.halfW * 2, nh),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, alphaTest: 0.1 }));
+  mesh.position.set(0, nh / 2, 0);
+  const tape = new THREE.Mesh(new THREE.BoxGeometry(net.halfW * 2, 0.06, 0.02), mat(0xffffff));
+  tape.position.set(0, nh - 0.03, 0); tape.castShadow = true;
+  g.add(mesh, tape);
+  return g;
+}
+
+// Squash box: wood floor, white walls with red lines, glass back wall.
+function buildSquash() {
+  const g = new THREE.Group();
+  const { FW, BW, SW, TIN, FRONT_OUT, BACK_OUT, SERVICE_LINE, SHORT_Z } = SQUASH;
+  const H = 5.6, D = BW - FW;
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(12, 0.06, 18), mat(0xc9c3b6));
+  pad.position.y = -0.035; pad.receiveShadow = true; g.add(pad);
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(SW * 2, 0.02, D), mat(0xd9b27c));
+  floor.position.set(0, -0.008, 0); floor.receiveShadow = true; g.add(floor);
+  const wallMat = mat(0xf4f1e8), red = new THREE.MeshBasicMaterial({ color: 0xd8343a, side: THREE.DoubleSide });
+  const front = new THREE.Mesh(new THREE.BoxGeometry(SW * 2, H, 0.1), wallMat);
+  front.position.set(0, H / 2, FW - 0.05); front.receiveShadow = true; g.add(front);
+  for (const sx of [-1, 1]) {
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.1, H, D), wallMat);
+    side.position.set(sx * (SW + 0.05), H / 2, 0); side.receiveShadow = true; g.add(side);
+    // Sloped out line on the side wall (front out line down to back out line).
+    const pts = new Float32Array([sx * (SW - 0.01), FRONT_OUT, FW, sx * (SW - 0.01), BACK_OUT, BW, sx * (SW - 0.01), BACK_OUT - 0.05, BW,
+      sx * (SW - 0.01), FRONT_OUT, FW, sx * (SW - 0.01), BACK_OUT - 0.05, BW, sx * (SW - 0.01), FRONT_OUT - 0.05, FW]);
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+    g.add(new THREE.Mesh(geo, red));
+  }
+  // Front wall lines: tin (a red board), service line, out line.
+  const fline = (y, h) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(SW * 2, h), red); m.position.set(0, y, FW + 0.002); g.add(m); };
+  fline(TIN / 2, TIN); fline(SERVICE_LINE, 0.05); fline(FRONT_OUT, 0.05);
+  // Glass back wall with its out line.
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(SW * 2, H * 0.55, 0.04),
+    new THREE.MeshStandardMaterial({ color: 0xbfe3ff, transparent: true, opacity: 0.14, roughness: 0.1, depthWrite: false }));
+  glass.position.set(0, H * 0.275, BW + 0.02); g.add(glass);
+  const bl = new THREE.Mesh(new THREE.PlaneGeometry(SW * 2, 0.05), red); bl.position.set(0, BACK_OUT, BW - 0.002); g.add(bl);
+  // Floor lines: short line, half-court line, service boxes.
+  const fl = (x, z, w, l) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), red); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.004, z); g.add(m); };
+  fl(0, SHORT_Z, SW * 2, 0.05);
+  fl(0, (SHORT_Z + BW) / 2, 0.05, BW - SHORT_Z);
+  for (const sx of [-1, 1]) { fl(sx * (SW - 1.6), SHORT_Z + 0.8, 0.05, 1.6); fl(sx * (SW - 0.8), SHORT_Z + 1.6, 1.6, 0.05); }
+  return g;
 }
 
 function skyTexture() {
@@ -491,7 +589,7 @@ function buildScenery(scene) {
   const benchMat = mat(0xc9874f);
   for (const sx of [-1]) { // only the far side: the 2P camera sits on +x
     const bench = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.45, 3), benchMat);
-    bench.position.set(sx * 5.4, 0.25, 0);
+    bench.position.set(sx * 10, 0.25, 0); // outside the widest court (tennis)
     bench.castShadow = true;
     scene.add(bench);
   }
