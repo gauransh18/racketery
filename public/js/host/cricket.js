@@ -250,6 +250,11 @@ export function createCricketView(renderer, background) {
 
   const bat = makeBat();
   scene.add(bat);
+  // Calibration: a see-through bat in the ideal stance (upright, face to the bowler).
+  const ghost = makeBat();
+  ghost.traverse((o) => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({ color: 0xffcf3f, transparent: true, opacity: 0.28, depthWrite: false }); o.castShadow = false; } });
+  ghost.visible = false;
+  scene.add(ghost);
 
   // Ball: red leather with a white seam.
   const ball = new THREE.Group();
@@ -333,7 +338,9 @@ export function createCricketView(renderer, background) {
     const hands = m.handsAt(m.t);
     bat.position.set(hands[0], hands[1], hands[2]);
     if (pose) bat.quaternion.set(pose.q[0], pose.q[1], pose.q[2], pose.q[3]);
-    bat.visible = m.phase !== 'lobby';
+    bat.visible = m.phase !== 'lobby' || rig.mode === 'calib';
+    ghost.visible = rig.mode === 'calib';
+    ghost.position.copy(bat.position);
     // ----- bowler -----
     const relX = -0.55 * side;
     let bz = -17, bx = relX - 0.25 * side, run = 0, arm = 0;
@@ -355,7 +362,8 @@ export function createCricketView(renderer, background) {
       let target = home, moving = false;
       if (chasing && name === o.by && o.p) {
         const el = m.c - m.contact.t;
-        const k = Math.max(0, Math.min(1, (el - 0.3) / Math.max(0.1, o.at - 0.3)));
+        const end = o.stopAt != null ? o.stopAt : o.at, start = Math.min(0.3, end * 0.3);
+        const k = Math.max(0, Math.min(1, (el - start) / Math.max(0.05, end - start)));
         target = new THREE.Vector3(home.x + (o.p[0] - home.x) * k, 0, home.z + (o.p[2] - home.z) * k);
         moving = k > 0 && k < 1;
       }
@@ -403,7 +411,12 @@ export function createCricketView(renderer, background) {
   function updateCamera(dt, m, bp) {
     const tp = new THREE.Vector3(), tl = new THREE.Vector3();
     let fov = 50;
-    if (rig.mode === 'lobby') {
+    if (rig.mode === 'calib') {
+      // Close behind the hands so the bat's angle is easy to read against the ghost.
+      tp.set(0.55 * state.side, 1.35, PITCH.stumpsZ + 0.75);
+      tl.set(0, 0.55, PITCH.stumpsZ - 1.6);
+      fov = 45;
+    } else if (rig.mode === 'lobby') {
       rig.orbit += dt * 0.05;
       tp.set(Math.sin(rig.orbit) * 46, 20, Math.cos(rig.orbit) * 46);
       tl.set(0, 0, 0);
@@ -425,7 +438,7 @@ export function createCricketView(renderer, background) {
     }
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     const k = 1 - Math.exp(-dt * (rig.mode === 'lobby' ? 1.5 : rig.mode === 'chase' ? 2.5 : 6));
-    if (rig.mode === 'bat' && rig.pos.distanceTo(tp) > 30) rig.pos.copy(tp); // snap from the lobby orbit
+    if ((rig.mode === 'bat' || rig.mode === 'calib') && rig.pos.distanceTo(tp) > 30) rig.pos.copy(tp); // snap from the lobby orbit
     rig.pos.lerp(tp, k);
     rig.look.lerp(tl, rig.mode === 'chase' ? 1 - Math.exp(-dt * 6) : k);
     camera.position.copy(rig.pos);

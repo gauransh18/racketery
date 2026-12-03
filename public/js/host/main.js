@@ -9,6 +9,7 @@ import { makePlayer, makeShuttle, makeBall, setHand, setFirstPerson, setEquipmen
 import { sfx, unlockAudio } from './audio.js';
 import { OnlineClient } from '/shared/netclient.js';
 import { PoseHistory } from '/shared/cricket/pose.js';
+import { rotate, conj } from '/shared/quat.js';
 import { createCricketView } from './cricket.js';
 
 const $ = (id) => document.getElementById(id);
@@ -66,6 +67,10 @@ const cricket = createCricketView(world.renderer, world.scene.background);
 const isCricket = () => cfg.sport === 'cricket';
 const crHist = [new PoseHistory(), new PoseHistory()];   // per phone slot: timestamped bat poses
 const crKb = { at: -9, aim: 0, loft: 0, block: false };   // keyboard batting swing
+// Grip calibration per phone slot: bat = phone * grip. Captured on screen from your own stance,
+// so however you hold the phone (tilted, twisted, turned) your stance becomes the upright bat.
+const crGrip = [null, null];
+const crCal = { slot: -1, still: 0, pending: -1, ref: null };
 let crEpoch = 0;                                          // host ms at sim time 0 (cricket)
 const crLag = () => (Number.isFinite(tune.lag) ? tune.lag : 0.04);
 // The flying object: a shuttlecock or a ball, depending on the sport.
@@ -385,7 +390,11 @@ function onPhone(slot, msg) {
       live[slot].oriCount = (live[slot].oriCount || 0) + 1;
       // Cricket judges contact from these poses, placed on the host clock by the phone's own timestamp.
       // (An older phone page sends no ts: then arrival time is used, slightly less precise.)
-      crHist[slot].add(msg.q, msg.w || [0, 0, 0], msg.ts ?? null, ph.at, Math.min(150, (live[slot].rtt || 0) / 2));
+      {
+        const G = crGrip[slot], w0 = msg.w || [0, 0, 0];
+        const qb = G ? qMul(msg.q, G) : msg.q, wb = G ? rotate(conj(G), w0) : w0; // body rates follow the grip
+        crHist[slot].add(qb, wb, msg.ts ?? null, ph.at, Math.min(150, (live[slot].rtt || 0) / 2));
+      }
       break;
     case 'pong':
       live[slot].rtt = Math.round(performance.now() - msg.ts);
@@ -396,7 +405,9 @@ function onPhone(slot, msg) {
       refreshLobby();
       break;
     case 'calib':
-      break; // orientation stays absolute (gravity-true); only the phone's yaw reference changed
+      // Cricket: tapping Calibrate on the phone opens the on-screen stance calibration.
+      if (isCricket() && screen === 'game' && crGrip[slot]) crCalRequest(slot);
+      break; // racket sports: orientation stays absolute (gravity-true); only the phone's yaw reference changed
     case 'swing':
       if (pi < 0 || screen !== 'game' || paused) break;
       if (isCricket()) { sfx.whoosh(); break; } // the bat's pose decides everything; no swing events
@@ -630,6 +641,8 @@ function toLobby() {
   match = createMatch(cfg.sport, { target: Number(cfg.target) });
   cricket.setMode('lobby');
   $('crHud').hidden = true;
+  $('crCalib').hidden = true;
+  crCal.slot = -1; crCal.pending = -1;
   $('scoreboard').hidden = false;
   world.rig.mode = 'lobby';
   world.rig2.mode = 'lobby';
@@ -1071,6 +1084,7 @@ function kbPose(t) {
   return { q, w: [rate, 0, 0] };
 }
 function cricketKey(e) {
+  if (e.code === 'KeyC') { const src = crSource(match.batter); if (src.kind === 'phone') crCalRequest(src.slot); return; }
   if (e.code !== 'Space' && e.code !== 'Enter') return;
   if (crSource(match.batter).kind !== 'keyboard') return;
   e.preventDefault();
@@ -1087,6 +1101,7 @@ function startCricket() {
   match = createMatch('cricket', { target: Number(cfg.target), mode, level: cfg.level, hands, names, poseAt: crPoseAt, seed: (Math.random() * 2 ** 31) | 0 });
   match.start();
   Object.assign(crKb, { at: -9, aim: 0, loft: false, block: false });
+  crCal.slot = -1; crCal.pending = -1;
   screen = 'game';
   lastPhase = null;
   cricket.setMode('bat', cfg.view === 'first');
@@ -1134,7 +1149,13 @@ function cricketEvents(events) {
   for (const e of events) {
     switch (e.type) {
       case 'phase':
-        if (e.phase === 'ready') { cricket.setMode('bat', cfg.view === 'first'); renderCrHud(); }
+        if (e.phase === 'ready') {
+          cricket.setMode('bat', cfg.view === 'first'); renderCrHud();
+          // New batter (or a recalibration asked for mid-ball): calibrate before the next ball.
+          const src = crSource(match.batter);
+          if (crCal.pending >= 0) { crCalStart(crCal.pending); crCal.pending = -1; }
+          else if (src.kind === 'phone' && !crGrip[src.slot]) crCalStart(src.slot);
+        }
         if (e.phase === 'runup') { sfx.serveReady(); const h = match.hud(); hint(h.need ? h.need : `${h.batter} on strike`); }
         break;
       case 'delivery':
@@ -1163,8 +1184,10 @@ function cricketEvents(events) {
         } else if (e.boundary) {
           callout(e.runs === 6 ? 'SIX!' : 'FOUR!', '#ffcf3f');
           sfx.cheer(e.runs === 6);
+          if (e.dropped) hint(`Dropped by ${e.dropped}!`);
         } else if (e.runs > 0) {
           callout(`${e.runs} run${e.runs > 1 ? 's' : ''}`, '#fbf6ea');
+          if (e.dropped) hint(`Dropped by ${e.dropped}!`);
         } else if (e.beaten) {
           callout('Beaten!', '#fbf6ea');
         } else callout('Dot ball', '#a9a7c9');
@@ -1212,16 +1235,56 @@ function cricketStatus(slot) {
   return `${h.batter} is batting (${h.score}).`;
 }
 
+// ----- on-screen bat calibration -----
+function crCalRequest(slot) {
+  if (crCal.slot >= 0) return;
+  if (['ready', 'dead', 'over', 'lobby'].includes(match.phase)) crCalStart(slot); else crCal.pending = slot;
+}
+function crCalStart(slot) {
+  crCal.slot = slot; crCal.still = 0; crCal.ref = null;
+  cricket.setMode('calib');
+  $('crCalib').hidden = false;
+  sendTo(slot, { t: 'status', text: 'Calibrating: take your batting stance, back of the phone toward the screen, and hold still.' });
+}
+function crCalStep(dt) {
+  const slot = crCal.slot, ph = phones[slot];
+  if (!ph || !ph.connected) { crCal.slot = -1; $('crCalib').hidden = true; cricket.setMode('bat', cfg.view === 'first'); return null; }
+  const q = [ph.q.x, ph.q.y, ph.q.z, ph.q.w];
+  const up = rotate(q, [0, 1, 0])[1];
+  const moved = crCal.ref ? 2 * Math.acos(Math.min(1, Math.abs(crCal.ref[0] * q[0] + crCal.ref[1] * q[1] + crCal.ref[2] * q[2] + crCal.ref[3] * q[3]))) : 0;
+  let text;
+  if (up < 0.5) { crCal.still = 0; crCal.ref = null; text = 'Hold the phone like the bat handle: top of the phone up.'; }
+  else if (ph.w.length() > 0.5 || moved > 0.06) { crCal.still = 0; crCal.ref = q; text = 'Take your stance, back of the phone toward the screen, and hold still…'; }
+  else { if (!crCal.ref) crCal.ref = q; crCal.still += dt; text = 'Hold it…'; }
+  const k = Math.min(1, crCal.still / 1.2);
+  $('crCalibText').textContent = text;
+  $('crCalibBar').style.width = `${Math.round(k * 100)}%`;
+  if (k >= 1) {
+    // Your stance -> the upright bat, face to the bowler (identity in the bat frame).
+    crGrip[slot] = conj(crCal.ref);
+    crHist[slot] = new PoseHistory();
+    crCal.slot = -1;
+    $('crCalib').hidden = true;
+    cricket.setMode('bat', cfg.view === 'first');
+    callout('Bat calibrated', '#7dffa8');
+    hint('Tap Calibrate on the phone (or press C) to redo it.');
+    sendTo(slot, { t: 'haptic', ms: 60 });
+    pushStatus();
+  }
+  return { q, w: [0, 0, 0] }; // show the raw phone angle against the ghost while calibrating
+}
+
 function cricketFrame(now, dt) {
   checkPause();
-  if (screen === 'game' && !paused) {
+  const calPose = crCal.slot >= 0 && screen === 'game' ? crCalStep(dt) : null;
+  if (screen === 'game' && !paused && crCal.slot < 0) {
     // Sim time <-> host clock, so the phone's timestamped poses line up with the ball.
     crEpoch = now - (match.t + match.acc + dt) * 1000;
     const src = crSource(match.batter);
     match.hold = src.kind === 'phone' ? crHist[src.slot].holdMs() / 1000 + crLag() : 0.01;
     cricketEvents(match.update(dt));
   }
-  const pose = screen === 'lobby' ? null : crPoseAt(match.t);
+  const pose = calPose || (screen === 'lobby' ? null : crPoseAt(match.t));
   cricket.update(dt, match, pose, now / 1000);
   cricket.render();
 }

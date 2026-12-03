@@ -201,6 +201,36 @@ for (const hand of ['R', 'L']) {
   check(same === n, 'outcomes changed with sample rate / delay / jitter');
 }
 
+// 8b. Catching: a dropped chance is not retried every substep, and a catch stops the ball.
+{
+  const m = new CricketMatch({ seed: 4, mode: 'overs' }); m.start();
+  m.contact = { zone: 'middle', front: true, t: 0 };
+  const lob = [1.5, 14, -9];                                         // straight to mid-off: a sitter
+  m.rng = () => 0.999;                                               // every chance goes down
+  m.ball = { p: [0, 1, 9], v: lob.slice(), bounced: false, hit: true, rolling: false };
+  const d = m.resolveHit();
+  console.log('all chances dropped:', d.how || d.kind, 'dropped by', d.dropped);
+  check(d.how !== 'caught' && d.dropped, 'a dropped catch must stay dropped');
+  m.rng = () => 0.01;
+  m.ball = { p: [0, 1, 9], v: lob.slice(), bounced: false, hit: true, rolling: false };
+  const o = m.resolveHit();
+  m.outcome = o; m.phase = 'live'; m.c = o.stopAt + 0.01;
+  m.runOutcome();
+  const near = Math.hypot(m.ball.p[0] - o.p[0], m.ball.p[2] - o.p[2]);
+  console.log('caught ball held:', !!m.ball.held, 'at', near.toFixed(2), 'm from the catch');
+  check(o.how === 'caught' && m.ball.held && near < 0.01, 'a caught ball stays in the fielder\'s hands');
+  // Share of lofted hits caught stays sane (one chance per fielder).
+  let r = 7, caught = 0; const rnd = () => ((r = (r * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const mm = new CricketMatch({ seed: 9, mode: 'overs' }); mm.start(); mm.contact = { zone: 'middle', front: true, t: 0 };
+  for (let i = 0; i < 300; i++) {
+    const a = (rnd() - 0.5) * Math.PI, sp = 15 + rnd() * 20, el = 0.15 + rnd() * 0.6;
+    mm.ball = { p: [0, 0.8, 9.2], v: [Math.sin(a) * Math.cos(el) * sp, Math.sin(el) * sp, -Math.cos(a) * Math.cos(el) * sp], bounced: false, hit: true, rolling: false };
+    if (mm.resolveHit().how === 'caught') caught++;
+  }
+  console.log(`lofted hits caught: ${caught}/300`);
+  check(caught > 20 && caught < 120, 'lofted hits should be caught sometimes, not most of the time');
+}
+
 // 9. Reachability: a perfectly timed straight bat makes contact with most deliveries.
 for (const level of ['easy', 'medium', 'hard']) {
   let hits = 0, n = 0;

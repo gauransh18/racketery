@@ -156,6 +156,12 @@ kbd { background: #3a3a66; border-radius: 5px; padding: 1px 6px; font-size: 12px
 #crLog span.z { color: var(--mute); }
 #crSpeed { color: var(--mute); font-size: 13px; font-weight: 700; }
 #crNeed { margin-top: 6px; color: var(--accent); font-weight: 800; }
+#crCalib { position: absolute; top: 104px; left: 50%; transform: translateX(-50%); width: min(520px, 90%); background: var(--panel); border-radius: 18px; padding: 16px 20px; text-align: center; }
+#crCalib b { font-size: 22px; color: var(--accent); }
+#crCalib p { font-size: 18px; font-weight: 700; margin: 8px 0 10px; }
+#crCalib .bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.12); overflow: hidden; }
+#crCalib .bar i { display: block; height: 100%; width: 0; background: #7dffa8; transition: width 80ms linear; }
+#crCalib small { display: block; margin-top: 10px; color: var(--mute); font-size: 13px; line-height: 1.4; }
 /* Batting: the bat fills the bottom of the screen, so text moves up out of its way. */
 body.cricket #hint { bottom: auto; top: 18px; left: auto; right: 18px; transform: none; }
 body.cricket #timing { bottom: auto; top: 46%; }

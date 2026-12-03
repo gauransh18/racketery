@@ -68,6 +68,7 @@ const v3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add: (a, b)
 // ---------------- ball flight ----------------
 // One substep. Returns 'pitch' | 'ground' | null. Swing: lateral accel before the bounce.
 function stepBall(b, h = H) {
+  if (b.held) return null;                                      // in a fielder's hands
   const { p, v } = b, s = Math.hypot(v[0], v[1], v[2]), k = BALL.k * s;
   v[0] += (-k * v[0] + (b.bounced ? 0 : b.swing || 0)) * h;
   v[1] += (-G - k * v[1]) * h;
@@ -385,25 +386,30 @@ export class CricketMatch {
     const b = { ...this.ball, p: this.ball.p.slice(), v: this.ball.v.slice() };
     const F = this.fielders();
     const shot = this.shotName(b.v);
-    let t = 0, firstBounceT = null;
+    let t = 0, firstBounceT = null, dropped = null;
+    const tried = new Set();                                        // one chance per fielder
     // Catches (before the first bounce).
     for (; t < 8; t += H) {
       const p = b.p;
       if (!b.bounced) {
         for (const f of F) {
+          if (tried.has(f.name)) continue;
           const dx = p[0] - f.p[0], dz = p[2] - f.p[1], d = Math.hypot(dx, dz);
           const react = f.keeper ? 0.1 : f.slip ? 0.15 : 0.35, speed = f.keeper ? 2.5 : f.slip ? 3 : 6.5;
           const maxH = f.keeper || f.slip ? 2.1 : 3.1;
           const reach = 1.1 + Math.max(0, t - react) * speed;
-          if (p[1] <= maxH && p[1] >= 0.05 && d <= reach && t > 0.05) {
+          if (p[1] <= maxH && p[1] >= 0.15 && d <= reach && t > 0.05) {
+            tried.add(f.name);
             const run = Math.max(0, d - 1.1);
-            const chance = run < 0.6 ? 0.93 : clamp(0.9 - run * 0.06, 0.35, 0.9);
-            if (this.rng() < chance) return { kind: 'out', how: 'caught', by: f.name, at: t, runs: 0, shot, p: p.slice() };
-            break;
+            const sp = Math.hypot(b.v[0], b.v[1], b.v[2]);
+            // Harder when they have to run or dive, and when it's flying at them fast.
+            const chance = (run < 0.6 ? 0.93 : clamp(0.9 - run * 0.06, 0.35, 0.9)) * clamp(1.25 - sp / 45, 0.45, 1);
+            if (this.rng() < chance) return { kind: 'out', how: 'caught', by: f.name, at: t, stopAt: t, runs: 0, shot, p: p.slice() };
+            dropped = dropped || f.name;
           }
         }
       }
-      if (Math.hypot(p[0], p[2]) >= PITCH.boundary) return { kind: 'runs', runs: b.bounced ? 4 : 6, boundary: true, at: t, shot };
+      if (Math.hypot(p[0], p[2]) >= PITCH.boundary) return { kind: 'runs', runs: b.bounced ? 4 : 6, boundary: true, at: t, shot, dropped };
       const r = stepBall(b);
       if (r && firstBounceT == null) firstBounceT = t;
       if (b.rolling && Math.hypot(b.v[0], b.v[2]) < 0.3) break;
@@ -424,19 +430,19 @@ export class CricketMatch {
         const reach = d <= 1.2 + Math.min(1.3, Math.max(0, s.t - 0.3) * 4);
         const run = sp < 13 && d <= 1.2 + Math.max(0, s.t - 0.5) * 5.5;
         // Having to run or dive costs time to gather and turn before the throw.
-        if (reach || run) { best = { t: s.t + (d > 2.5 ? 0.6 : d > 1.2 ? 0.3 : 0), p: s.p, f }; break; }
+        if (reach || run) { best = { t: s.t + (d > 2.5 ? 0.6 : d > 1.2 ? 0.3 : 0), stop: s.t, p: s.p, f }; break; }
       }
       if (best) break;
     }
     if (!best) {
       const last = path[path.length - 1];
-      if (Math.hypot(last.p[0], last.p[2]) >= PITCH.boundary) return { kind: 'runs', runs: 4, boundary: true, at: last.t, shot };
-      best = { t: last.t + 1.5, p: last.p, f: F[0] };
+      if (Math.hypot(last.p[0], last.p[2]) >= PITCH.boundary) return { kind: 'runs', runs: 4, boundary: true, at: last.t, shot, dropped };
+      best = { t: last.t + 1.5, stop: last.t, p: last.p, f: F[0] };
     }
     const toEnd = Math.min(Math.hypot(best.p[0], best.p[2] - PITCH.stumpsZ), Math.hypot(best.p[0], best.p[2] - PITCH.bowlZ));
     const total = best.t + toEnd / 28 + 0.4;
     const runs = clamp(Math.floor(total / 3.0), 0, 3);
-    return { kind: runs ? 'runs' : 'dot', runs, at: best.t, by: best.f.name, shot, p: best.p.slice() };
+    return { kind: runs ? 'runs' : 'dot', runs, at: best.t, stopAt: best.stop, by: best.f.name, shot, p: best.p.slice(), dropped };
   }
 
   shotName(v) {
@@ -461,7 +467,15 @@ export class CricketMatch {
 
   runOutcome() {
     const o = this.outcome;
-    if (!o || this.c - this.contact.t < o.at) return;
+    if (!o) return;
+    const el = this.c - this.contact.t;
+    // Caught or fielded: the ball stops in the fielder's hands (it doesn't fly on past them).
+    if (o.stopAt != null && el >= o.stopAt && !this.ball.held) {
+      this.ball.p = o.p.slice(); this.ball.p[1] = Math.max(this.ball.p[1], 0.6);
+      this.ball.v = [0, 0, 0]; this.ball.held = true;
+      if (o.how !== 'caught') this.emit({ type: 'fielded', by: o.by });
+    }
+    if (el < o.at) return;
     if (o.how === 'caught') this.emit({ type: 'caught', by: o.by });
     this.finishBall(o);
   }
