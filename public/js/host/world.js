@@ -153,6 +153,9 @@ export function createWorld(canvas) {
     if (rig.mode === 'fp' && rig.pos.distanceTo(tp) > 4) rig.pos.copy(tp); // snap on entering first person
     rig.pos.lerp(tp, kPos);
     rig.look.lerp(tl, kLook);
+    // High clears / lobs: tilt up just enough to keep the shuttle in frame. Applied to the actual
+    // camera every frame (no smoothing lag); the normal ease brings it back down as it falls.
+    if (focus.shuttleLive && rig.mode !== 'lobby') keepInView(rig.pos, rig.look, focus.shuttle, fov, camera.aspect);
     camera.position.copy(rig.pos);
     // Smooth trauma shake (sin-based, not per-frame random). Gentler in first person.
     rig.trauma = Math.max(0, rig.trauma - dt * 1.6);
@@ -346,6 +349,28 @@ function buildSquash() {
   fl(0, (SHORT_Z + BW) / 2, 0.05, BW - SHORT_Z);
   for (const sx of [-1, 1]) { fl(sx * (SW - 1.6), SHORT_Z + 0.8, 0.05, 1.6); fl(sx * (SW - 0.8), SHORT_Z + 1.6, 1.6, 0.05); }
   return g;
+}
+
+// Move the look-at point up/down (and sideways) so `p` stays inside the view with a margin.
+function keepInView(pos, look, p, fovDeg, aspect) {
+  const halfV = (fovDeg * Math.PI) / 360;
+  const marginV = halfV * 0.8;                                   // keep it below ~80% of the top edge
+  const dL = Math.hypot(look.x - pos.x, look.z - pos.z);
+  const dS = Math.hypot(p.x - pos.x, p.z - pos.z);
+  if (dL < 0.5 || dS < 0.5) return;
+  const aS = Math.atan2(p.y - pos.y, dS), aL = Math.atan2(look.y - pos.y, dL);
+  if (aS - aL > marginV) look.y = pos.y + Math.tan(aS - marginV) * dL;       // too high: tilt up
+  else if (aL - aS > marginV) look.y = pos.y + Math.tan(aS + marginV) * dL;  // too low (squash back court): tilt down
+  // Sideways (narrow split-screen halves): turn toward it if it would leave the side.
+  const halfH = Math.atan(Math.tan(halfV) * aspect) * 0.85;
+  const yawL = Math.atan2(look.x - pos.x, -(look.z - pos.z)), yawS = Math.atan2(p.x - pos.x, -(p.z - pos.z));
+  let dy = yawS - yawL;
+  if (dy > Math.PI) dy -= 2 * Math.PI; else if (dy < -Math.PI) dy += 2 * Math.PI;
+  if (Math.abs(dy) > halfH && Math.abs(dy) < Math.PI / 2) {
+    const yaw = yawS - Math.sign(dy) * halfH;
+    look.x = pos.x + Math.sin(yaw) * dL;
+    look.z = pos.z - Math.cos(yaw) * dL;
+  }
 }
 
 function skyTexture() {

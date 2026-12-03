@@ -1061,4 +1061,4 @@ connect();
 requestAnimationFrame(frame);
 
 // Debug handle for tests in the browser console.
-window.__rk = { get match() { return match; }, startMatch, toLobby, cfg, keyboard, refreshLobby, racketQ, phones, online, players, get me() { return me; } };
+window.__rk = { get match() { return match; }, startMatch, toLobby, cfg, keyboard, refreshLobby, racketQ, phones, online, players, world, get shuttleObj() { return shuttle; }, get me() { return me; } };
