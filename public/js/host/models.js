@@ -3,6 +3,17 @@ import * as THREE from 'three';
 
 export const mat = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.85, metalness: 0, ...opts });
 
+// Camera fov is vertical, so a tall narrow view (a phone in portrait) crops the court's sides.
+// Below FIT_ASPECT, widen the vertical fov so the view is as wide as it would be at that aspect,
+// capped to keep the distortion sane. Landscape screens and split halves on a 16:10 or 16:9
+// screen (aspect >= 0.75) are unchanged.
+const FIT_ASPECT = 0.75, FIT_MAX = 90;
+export function fitFov(fov, aspect) {
+  if (!(aspect > 0) || aspect >= FIT_ASPECT) return fov;
+  const wide = (Math.atan((Math.tan((fov * Math.PI) / 360) * FIT_ASPECT) / aspect) * 360) / Math.PI;
+  return Math.min(FIT_MAX, Math.max(fov, wide));
+}
+
 function mesh(geo, material, { cast = true, receive = false } = {}) {
   const m = new THREE.Mesh(geo, material);
   m.castShadow = cast;

@@ -4,7 +4,7 @@ import { COURT } from '/shared/physics.js';
 import { TABLE } from '/shared/tt/physics.js';
 import { TennisMatch, PickleMatch } from '/shared/ball/court.js';
 import { SQUASH, sideOutAt } from '/shared/ball/squash.js';
-import { mat } from './models.js';
+import { mat, fitFov } from './models.js';
 
 export function createWorld(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -145,7 +145,7 @@ export function createWorld(canvas) {
       else tp.set(C.side[0], C.side[1], focus.shuttle.z * 0.15);
       if (!C.top) tl.set(0, rig.sport === 'tabletennis' ? 0.75 : 0.6, focus.shuttle.z * 0.2);
     }
-    const fov = rig.mode === 'fp' ? 72 : view.split ? 58 : 50; // split halves are narrow: see a bit wider
+    const fov = fitFov(rig.mode === 'fp' ? 72 : view.split ? 58 : 50, camera.aspect); // split halves are narrow: see a bit wider
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     // First person: body stays glued to the head, gaze eases so it isn't nauseating.
     const kPos = 1 - Math.exp(-dt * (rig.mode === 'lobby' ? 1.5 : rig.mode === 'fp' ? 14 : 3));

@@ -209,6 +209,7 @@ function onNet(m) {
       const url = `${base}#${roomCode}`;
       $('joinUrl').textContent = url;
       $('joinUrl').href = url;
+      $('phoneJoin').href = base;
       $('qr').src = `/api/qr.svg?d=${encodeURIComponent(url)}`;
       break;
     }
@@ -561,11 +562,13 @@ $('startBtn').addEventListener('click', () => (isOnline() ? readyOnline() : star
 $('againBtn').addEventListener('click', () => (isOnline() ? readyOnline() : startMatch()));
 function readyOnline() { sendNet({ t: 'online:ready', on: true }); unlockAudio(); sfx.click(); }
 $('menuBtn').addEventListener('click', toLobby);
-addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || screen === 'lobby') return;
+function exitToMenu() {
+  if (screen === 'lobby') return;
   if (inOnlineGame()) { if (confirm('Leave the online match?')) { leaveOnline(); toLobby(); } return; }
   toLobby();
-});
+}
+addEventListener('keydown', (e) => { if (e.key === 'Escape') exitToMenu(); });
+$('hudMenu').addEventListener('click', exitToMenu); // touch screens have no Esc key
 addEventListener('pointerdown', unlockAudio);
 addEventListener('keydown', unlockAudio);
 

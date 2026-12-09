@@ -5,7 +5,7 @@
 // the bat is darker with a raised spine and a sticker, so you can always tell which side is which.
 import * as THREE from 'three';
 import { PITCH, BAT } from '/shared/cricket/sim.js';
-import { mat } from './models.js';
+import { mat, fitFov } from './models.js';
 
 const WILLOW = 0xf4e2b0, WILLOW_BACK = 0xc9a66a, EDGE = 0xe6cf98;
 
@@ -436,6 +436,7 @@ export function createCricketView(renderer, background) {
       tl.set(0, 0.2, 3.5);
       fov = 55;
     }
+    fov = fitFov(fov, camera.aspect);
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     const k = 1 - Math.exp(-dt * (rig.mode === 'lobby' ? 1.5 : rig.mode === 'chase' ? 2.5 : 6));
     if ((rig.mode === 'bat' || rig.mode === 'calib') && rig.pos.distanceTo(tp) > 30) rig.pos.copy(tp); // snap from the lobby orbit
