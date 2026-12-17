@@ -7,13 +7,16 @@
 // room later if it ever gets busy.
 import QRCode from 'qrcode';
 import { Rooms } from '../server/rooms.js';
+import { PROTOCOL } from '../public/shared/sports.js';
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/ws') {
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
-      const hub = env.HUB.get(env.HUB.idFromName('global'));
+      // A running Hub keeps its old code across deploys while anyone stays connected, so each
+      // protocol version gets its own Hub: new pages land on fresh code, old ones reload (checkVersion).
+      const hub = env.HUB.get(env.HUB.idFromName(`hub-v${PROTOCOL}`));
       return hub.fetch(request);
     }
     if (url.pathname === '/api/info') {
