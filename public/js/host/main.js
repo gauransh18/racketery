@@ -55,7 +55,14 @@ const isOnline = () => cfg.mode === 'online';
 const inOnlineGame = () => isOnline() && screen !== 'lobby' && online.code;
 function sendNet(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
 // Webcam video between the two big screens of an online match.
-const cams = new VideoChat({ send: sendNet, box: $('cams'), self: $('camSelf'), peer: $('camPeer'), button: $('camBtn'), status: $('camStatus') });
+const cams = new VideoChat({ send: sendNet, box: $('cams'), self: $('camSelf'), peer: $('camPeer'), peerAudio: $('camAudio'),
+  peerMic: $('camPeerMic'), camBtn: $('camBtn'), micBtn: $('micBtn'), status: $('camStatus') });
+// V: camera, M: mic (online matches only; not while typing a match code).
+addEventListener('keydown', (e) => {
+  if (e.repeat || !cams.active || e.target instanceof HTMLInputElement) return;
+  if (e.code === 'KeyV') cams.toggle('video');
+  else if (e.code === 'KeyM') cams.toggle('audio');
+});
 const phoneScreen = matchMedia('(pointer: coarse), (max-width: 760px)'); // no webcam calls from a phone
 function syncCams() {
   const opp = 1 - online.side, L = online.lobby;

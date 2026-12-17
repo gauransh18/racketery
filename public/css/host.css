@@ -119,18 +119,28 @@ kbd { background: #3a3a66; border-radius: 5px; padding: 1px 6px; font-size: 12px
 .onstatus.err { color: #ff8f7a; }
 
 /* webcams (online matches, big screens only) */
-.camstatus { margin: 6px 0 0; color: #ff8f7a; font-size: 14px; }
-#cams { display: flex; align-items: flex-end; gap: 10px; margin-top: 12px; }
+.camstatus { margin: 0; max-width: 320px; color: #ff8f7a; font-size: 14px; }
+#cams.float .camstatus { background: var(--panel); padding: 8px 12px; border-radius: 10px; }
+#cams { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
+#cams .tiles { display: flex; align-items: flex-end; gap: 10px; }
+.cam-ctl { display: flex; gap: 8px; pointer-events: auto; }
+.cam-ctl button { padding: 8px 14px; border-radius: 10px; font-size: 14px; font-weight: 800; color: var(--mute);
+  background: var(--panel); border: 2px solid #4a4a78; }
+.cam-ctl button.on { background: var(--accent); border-color: var(--accent); color: var(--dark); }
 .cam { position: relative; margin: 0; border-radius: 12px; overflow: hidden; background: #0d0d1a; aspect-ratio: 4 / 3;
   box-shadow: 0 6px 20px rgba(0,0,0,0.3); }
 .cam.peer { width: 240px; }
 .cam.self { width: 120px; }
 .cam video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .cam.self video { transform: scaleX(-1); } /* mirror, like every video call */
+.cam.novideo { aspect-ratio: auto; background: var(--panel); }  /* voice only: just a name card */
+.cam.novideo video { display: none; }
+.cam.novideo figcaption { position: static; display: block; padding: 10px 12px; font-size: 14px; }
+.cam figcaption i { font-style: normal; color: var(--accent); font-weight: 700; }
 .cam figcaption { position: absolute; left: 8px; bottom: 6px; font-size: 12px; font-weight: 800; text-shadow: 0 1px 3px rgba(0,0,0,0.8); }
 /* In a match: top-left corner, clear of the centred scoreboard */
-#cams.float { position: fixed; top: 18px; left: 18px; margin: 0; z-index: 3; pointer-events: none;
-  flex-direction: column; align-items: flex-start; }
+#cams.float { position: fixed; top: 18px; left: 18px; margin: 0; z-index: 3; pointer-events: none; }
+#cams.float .tiles { flex-direction: column; align-items: flex-start; }
 #cams.float .cam.peer { width: clamp(150px, 20vw, 300px); }
 #cams.float .cam.self { width: clamp(80px, 9vw, 130px); }
 

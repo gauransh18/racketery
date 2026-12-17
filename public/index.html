@@ -89,15 +89,21 @@
             <div class="online-row" id="onIn" hidden>
               <div class="oncode">Match code <b id="onCodeShow">·····</b></div>
               <button id="onLeave" class="ghost" type="button">Leave</button>
-              <button id="camBtn" class="ghost" type="button" aria-pressed="false" hidden>Camera on</button>
             </div>
             <p id="onStatus" class="onstatus"></p>
-            <p id="camStatus" class="camstatus" hidden></p>
             <div id="camSpot">
               <div id="cams" hidden>
-                <figure class="cam peer" hidden><video id="camPeer" autoplay playsinline muted></video><figcaption id="camPeerName">Them</figcaption></figure>
-                <figure class="cam self" hidden><video id="camSelf" autoplay playsinline muted></video><figcaption>You</figcaption></figure>
+                <div class="tiles">
+                  <figure class="cam peer" hidden><video id="camPeer" autoplay playsinline muted></video><figcaption><span id="camPeerName">Them</span> <i id="camPeerMic" hidden>· mic on</i></figcaption></figure>
+                  <figure class="cam self" hidden><video id="camSelf" autoplay playsinline muted></video><figcaption>You</figcaption></figure>
+                </div>
+                <div class="cam-ctl">
+                  <button id="camBtn" type="button" aria-pressed="false">Camera off</button>
+                  <button id="micBtn" type="button" aria-pressed="false">Mic off</button>
+                </div>
+                <p id="camStatus" class="camstatus" hidden></p>
               </div>
+              <audio id="camAudio" autoplay></audio>
             </div>
           </div>
           <div class="field" id="layoutField">
@@ -163,6 +169,7 @@
         <p><b>Cricket</b>: hold the phone like the bat handle, top up. The back of the phone is the bat's face (pale willow); the screen side is the back of the bat (dark, with the sticker). Keyboard: <kbd>Space</kbd> swing, <kbd>A</kbd>/<kbd>D</kbd> aim, <kbd>W</kbd> loft, <kbd>S</kbd> block.</p>
         <p><b>Practice</b> mode has a CPU partner feeding you shots with no score, and shows whether each swing was early, late or perfect. Press <kbd>T</kbd> any time for feel settings.</p>
         <p><b>Keyboard</b>: P1 swings with <kbd>Space</kbd> (hold <kbd>W</kbd> smash, <kbd>S</kbd> soft, <kbd>A</kbd>/<kbd>D</kbd> aim). P2 swings with <kbd>Enter</kbd> (<kbd>↑</kbd> smash, <kbd>↓</kbd> soft, <kbd>←</kbd>/<kbd>→</kbd> aim). <kbd>Esc</kbd> returns to this menu.</p>
+        <p><b>Online</b>: turn your camera and mic on or off with the buttons, or <kbd>V</kbd> and <kbd>M</kbd>, in the menu or mid-match. Headphones stop the game sounds echoing back to your friend.</p>
       </details>
 
       <p class="credit">Made by <a href="https://gauranshsharma.com" target="_blank" rel="noopener">Gauransh Sharma</a></p>
