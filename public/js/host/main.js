@@ -11,6 +11,7 @@ import { OnlineClient } from '/shared/netclient.js';
 import { PoseHistory } from '/shared/cricket/pose.js';
 import { rotate, conj } from '/shared/quat.js';
 import { createCricketView } from './cricket.js';
+import { VideoChat } from './videochat.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = [0xff6b4a, 0x3fb6ff];
@@ -53,6 +54,15 @@ const online = {
 const isOnline = () => cfg.mode === 'online';
 const inOnlineGame = () => isOnline() && screen !== 'lobby' && online.code;
 function sendNet(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
+// Webcam video between the two big screens of an online match.
+const cams = new VideoChat({ send: sendNet, box: $('cams'), self: $('camSelf'), peer: $('camPeer'), button: $('camBtn'), status: $('camStatus') });
+const phoneScreen = matchMedia('(pointer: coarse), (max-width: 760px)'); // no webcam calls from a phone
+function syncCams() {
+  const opp = 1 - online.side, L = online.lobby;
+  const code = isOnline() && !phoneScreen.matches ? online.code : null;
+  cams.update({ code, side: online.side, peerUp: !!(code && L.names[opp] && L.connected[opp]) });
+  $('camPeerName').textContent = (code && L.names[opp]) || 'Them';
+}
 
 // ---------------- world ----------------
 const world = createWorld($('view'));
@@ -309,6 +319,9 @@ function onOnline(m) {
       online.remote.w.set(m.w[0], m.w[1], m.w[2]);
       online.remote.at = now;
       break;
+    case 'online:rtc':
+      cams.onSignal(m.d);
+      break;
   }
 }
 
@@ -493,6 +506,7 @@ function inputLabel(pi) {
 function refreshLobby() {
   const on = isOnline();
   if (!on && online.code) leaveOnline();
+  syncCams();
   if (!inOnlineGame()) me = on && online.side >= 0 ? online.side : 0;
   $('onlineField').hidden = !on;
   $('onPick').hidden = !!online.code;
@@ -980,6 +994,7 @@ function placePaddle(pi, dt) {
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  cams.place(screen === 'lobby', $('camSpot'));
   if (isCricket()) { cricketFrame(now, dt); requestAnimationFrame(frame); return; }
 
   checkPause();

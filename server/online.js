@@ -4,10 +4,11 @@
 //
 // Screen -> server:  online:create {name, target} | online:join {code, name, token?} | online:leave
 //                    online:ready {on} | online:input {slot} | online:hold {on} | online:swing {power, aim, at}
-//                    online:ping {c} | online:cfg {name}
+//                    online:ping {c} | online:cfg {name} | online:rtc {d}
 // Server -> screen:  online:joined {code, side, token, target} | online:error {reason}
 //                    online:lobby {names, connected, ready} | online:pong {c}
 //                    online:snap {s, paused} | online:ev {ev} | online:ori {side, q, w} | online:start {target}
+//                    online:rtc {side, d}  (webcam signalling from the other screen)
 import { createMatch, sportOf, targetsOf, defaultTarget, onlineOk } from '../public/shared/sports.js';
 import { aimFromQuat } from '../public/shared/input.js';
 
@@ -85,6 +86,9 @@ export class Online {
         break;
       case 'online:hold':
         s.hold = !!msg.on;
+        break;
+      case 'online:rtc': // webcam signalling (offer/answer/ICE): pass through to the other screen
+        if (msg.d && typeof msg.d === 'object') this.toSide(rec, 1 - side, { t: 'online:rtc', side, d: msg.d });
         break;
       case 'online:swing': // keyboard player on that screen; `at` is the screen's estimate of server time
         if (rec.match && rec.running) {

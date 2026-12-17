@@ -118,6 +118,22 @@ kbd { background: #3a3a66; border-radius: 5px; padding: 1px 6px; font-size: 12px
 .onstatus { margin: 8px 0 0; color: var(--mute); font-size: 14px; min-height: 1.2em; }
 .onstatus.err { color: #ff8f7a; }
 
+/* webcams (online matches, big screens only) */
+.camstatus { margin: 6px 0 0; color: #ff8f7a; font-size: 14px; }
+#cams { display: flex; align-items: flex-end; gap: 10px; margin-top: 12px; }
+.cam { position: relative; margin: 0; border-radius: 12px; overflow: hidden; background: #0d0d1a; aspect-ratio: 4 / 3;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.3); }
+.cam.peer { width: 240px; }
+.cam.self { width: 120px; }
+.cam video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cam.self video { transform: scaleX(-1); } /* mirror, like every video call */
+.cam figcaption { position: absolute; left: 8px; bottom: 6px; font-size: 12px; font-weight: 800; text-shadow: 0 1px 3px rgba(0,0,0,0.8); }
+/* In a match: top-left corner, clear of the centred scoreboard */
+#cams.float { position: fixed; top: 18px; left: 18px; margin: 0; z-index: 3; pointer-events: none;
+  flex-direction: column; align-items: flex-start; }
+#cams.float .cam.peer { width: clamp(150px, 20vw, 300px); }
+#cams.float .cam.self { width: clamp(80px, 9vw, 130px); }
+
 /* first-person hit cue: gold glow around the screen edge while the shuttle is in reach */
 #fpCue { position: absolute; inset: 0; box-shadow: inset 0 0 90px 18px rgba(255, 207, 63, 0.75); opacity: 0; transition: opacity 90ms ease-out; }
 #fpCue.on { opacity: 1; }
@@ -194,6 +210,7 @@ body.cricket #timing { bottom: auto; top: 46%; }
   font-size: 14px; font-weight: 800; z-index: 2; }
 @media (pointer: coarse), (max-width: 760px) {
   #hudMenu { display: block; }
+  #camBtn, #camStatus, #cams { display: none !important; } /* the camera is for the big screen, not a phone */
   .phone-note { display: block; }
   body.cricket #hint { top: 68px; }
 }

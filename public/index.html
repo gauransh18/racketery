@@ -89,8 +89,16 @@
             <div class="online-row" id="onIn" hidden>
               <div class="oncode">Match code <b id="onCodeShow">·····</b></div>
               <button id="onLeave" class="ghost" type="button">Leave</button>
+              <button id="camBtn" class="ghost" type="button" aria-pressed="false" hidden>Camera on</button>
             </div>
             <p id="onStatus" class="onstatus"></p>
+            <p id="camStatus" class="camstatus" hidden></p>
+            <div id="camSpot">
+              <div id="cams" hidden>
+                <figure class="cam peer" hidden><video id="camPeer" autoplay playsinline muted></video><figcaption id="camPeerName">Them</figcaption></figure>
+                <figure class="cam self" hidden><video id="camSelf" autoplay playsinline muted></video><figcaption>You</figcaption></figure>
+              </div>
+            </div>
           </div>
           <div class="field" id="layoutField">
             <div class="lbl">Screen</div>
